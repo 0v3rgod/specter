@@ -1,0 +1,8 @@
+# Código de terceiros vendorizado (Ardour, GTK, tk) fica fora do scan de segredos.
+# Chaves/constantes que aparecem lá são do upstream (público), não do SPECTER.
+[allowlist]
+description = "Ardour/GTK vendorizados em fase4/src e fase4/vendor"
+paths = [
+  '''fase4/src/ardour/''',
+  '''fase4/vendor/''',
+]
