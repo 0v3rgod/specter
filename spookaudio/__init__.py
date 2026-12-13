@@ -1,4 +1,4 @@
-"""SPOOK AUDIO — painel de controle unificado de áudio (Arch + PipeWire).
+"""SPECTER — painel de controle unificado de áudio (Arch + PipeWire).
 
 Camadas:
   alsa      -> controles ALSA via ctypes (hardware, ex: Scarlett)

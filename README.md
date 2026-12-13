@@ -1,10 +1,10 @@
-# SPOOK Audio (SPECTER)
+# SPECTER
 
-Unificação do stack de áudio Linux: **PipeWire** (núcleo), **JACK** (baixa latência), **ALSA** (driver Scarlett), **Ardour** (DAW/gravação), **Carla** (plugins LV2/VST). Interface única em **GTK4** + **C++** (Meson) com painel Python auxiliar.
+DAW/estação de áudio do projeto SPECTER (repositório `spook-audio`). Unificação do stack de áudio Linux: **PipeWire** (núcleo), **JACK** (baixa latência), **ALSA** (driver Scarlett), **Ardour** (DAW/gravação), **Carla** (plugins LV2/VST). Interface única em **GTK4** + **C++** (Meson) com painel Python auxiliar.
 
 ## O que é
 
-Um app de áudio profissional que roda sobre o motor do Ardour (linka `libardour`), expõe patchbay, transporte, controle de hardware (Scarlett Solo 4th Gen via ALSA UAPI) e descoberta de plugins Carla — tudo em uma janela GTK4 nativa, sem depender de DAWs externas.
+O **SPECTER** é um app de áudio profissional que roda sobre o motor do Ardour (linka `libardour`), expõe patchbay, transporte, controle de hardware (Scarlett Solo 4th Gen via ALSA UAPI) e descoberta de plugins Carla — tudo em uma janela GTK4 nativa, sem depender de DAWs externas.
 
 ## Stack
 

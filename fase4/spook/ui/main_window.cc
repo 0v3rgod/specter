@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — janela principal (gtkmm-3.0)
+ * SPECTER — janela principal (gtkmm-3.0)
  *
  * Aqui mora SÓ a UI. O motor (libardour) está em core/engine.cc e o mixer do
  * hardware em core/scarlett.cc — nenhum header de toolkit vaza para eles.

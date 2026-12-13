@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — nucleo do motor
+ * SPECTER — nucleo do motor
  *
  * Envolve ARDOUR::init / ARDOUR::AudioEngine / ARDOUR::Session. NENHUM header de
  * toolkit aqui: quem desenha e a camada ui/.

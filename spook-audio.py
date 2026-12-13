@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SPOOK AUDIO — entrada do painel.
+"""SPECTER — entrada do painel.
 
     ./spook-audio.py            # abre a janela
     ./spook-audio.py --check    # autoteste headless (sem GTK)

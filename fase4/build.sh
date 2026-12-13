@@ -22,8 +22,8 @@ done
 INC+=(-I"$SRC/libs/ctrl-interface/control_protocol")
 
 DEFS=(
-  -DPROGRAM_NAME='"SpookAudio"'
-  -DVERSIONSTRING='"SpookAudio 0.1 (Ardour 9.8 core)"'
+  -DPROGRAM_NAME='"SPECTER"'
+  -DVERSIONSTRING='"SPECTER 0.1 (Ardour 9.8 core)"'
   -DLOCALEDIR='"'"$HERE/vendor/ardour/share/locale"'"'
   -DDATA_DIR='"'"$HERE/vendor/ardour/share"'"'
   -DCONFIG_DIR='"/etc"'

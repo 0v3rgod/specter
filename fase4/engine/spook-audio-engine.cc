@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — engine (Fase 4, prova de conceito do binario unico)
+ * SPECTER — engine (Fase 4, prova de conceito do binario unico)
  *
  * Prova que o NOSSO processo fala com o core do Ardour (ARDOUR::AudioEngine /
  * ARDOUR::Session) SEM abrir a GUI do Ardour e SEM executar `ardour9`/`carla`.
@@ -154,7 +154,7 @@ cmd_probe ()
 int
 main (int argc, char* argv[])
 {
-	cout << "SPOOK AUDIO engine — Ardour " << ARDOUR::revision
+	cout << "SPECTER engine — Ardour " << ARDOUR::revision
 	     << " (libardour linkada, process='" << PROGRAM_NAME << "', sem GUI)" << endl;
 
 	recv_.listen_to (PBD::warning);

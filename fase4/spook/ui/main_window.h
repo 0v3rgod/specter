@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — janela principal (gtkmm-3.0)
+ * SPECTER — janela principal (gtkmm-3.0)
  *
  * Visual: DAW de estúdio. O que dá a "cara de programa de gravação":
  *   · barra de transporte com botões redondos + LCD (barras|batidas, tempo, BPM)

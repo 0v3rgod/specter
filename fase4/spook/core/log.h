@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — log
+ * SPECTER — log
  *
  * O PBD fala pelo Receiver/Transmitter dele (aviso/erro/fatal). Aqui a gente
  * captura isso e joga numa fila segura entre threads; a UI drena no timeout do

@@ -1,4 +1,4 @@
-"""SPOOK AUDIO — janela GTK4: orquestra PipeWire + Ardour + Carla + Scarlett.
+"""SPECTER — janela GTK4: orquestra PipeWire + Ardour + Carla + Scarlett.
 
 Regra de convivência: abrir só quando o usuário mandar. Para teste, use
 `xvfb-run -a python3 spook-audio.py` (não usa a sessão Wayland dele).
@@ -48,7 +48,7 @@ def _esc(t) -> str:
 
 class Janela(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="SPOOK AUDIO")
+        super().__init__(application=app, title="SPECTER")
         self.set_default_size(1120, 780)
 
         prov = Gtk.CssProvider()
@@ -90,7 +90,7 @@ class Janela(Gtk.ApplicationWindow):
 
         self._atualiza_status()
         GLib.timeout_add_seconds(3, self._tick)
-        self._log("SPOOK AUDIO iniciado.")
+        self._log("SPECTER iniciado.")
         self._patchbay_refresh()
 
     # ----------------------------------------------------------------- helpers
@@ -794,7 +794,7 @@ class Janela(Gtk.ApplicationWindow):
                                "rodando e o OSC ligado)")
         faltando = [e for e in ("ardour9", "alsa-scarlett-gui", "carla-rack", "qpwgraph", "helvum",
                                 "pavucontrol", "qjackctl", "alsactl", "jack_lsp") if not shutil.which(e)]
-        self.lbl_rodape.set_markup(f'SPOOK AUDIO 0.1 · {len(s.nodes)} nós · '
+        self.lbl_rodape.set_markup(f'SPECTER 0.1 · {len(s.nodes)} nós · '
                                    f'{len(s.links)} conexões' +
                                    (f' · ausentes: {", ".join(faltando)}' if faltando else ''))
         if getattr(self, "l_pend", None) is not None:

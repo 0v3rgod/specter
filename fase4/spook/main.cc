@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO / SPECTER — binário único (Fase 4)
+ * SPECTER — binário único (Fase 4)
  *
  * Um ÚNICO processo com motor de áudio próprio (libardour) + mixer de hardware
  * via ALSA snd_ctl. NÃO executa `ardour9` nem `carla` nem nenhum app externo.

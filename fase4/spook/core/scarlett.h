@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — mixer do hardware (Scarlett) via ALSA snd_ctl
+ * SPECTER — mixer do hardware (Scarlett) via ALSA snd_ctl
  *
  * Fala com a interface de CONTROLE do cartao (`hw:N` -> snd_ctl_*). Isso e
  * metadado do mixer (nomes/valores): NAO abre PCM, NAO toca som. Só a escrita

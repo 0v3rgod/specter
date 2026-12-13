@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — plugins
+ * SPECTER — plugins
  *
  * Usa o proprio PluginManager do Ardour (nao linkamos com libcarla por enquanto).
  * `refresh(true)` = so cache: instantaneo. `refresh(false)` = varredura completa

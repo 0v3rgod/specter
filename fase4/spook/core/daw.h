@@ -1,5 +1,5 @@
 /*
- * SPOOK AUDIO — camada DAW (o que dá "cara de programa de gravação")
+ * SPECTER — camada DAW (o que dá "cara de programa de gravação")
  *
  * Aqui vive o que uma DAW de verdade faz e o painel da Fase 3 só fazia por OSC:
  *   · TRANSPORTE   play/stop/loop/rec/marcadores/undo/redo/save

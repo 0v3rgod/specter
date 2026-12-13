@@ -1,6 +1,6 @@
 """PipeWire: leitura do grafo (pw-dump) e manipulacao de conexoes (pw-link).
 
-O PipeWire e o nucleo do SPOOK AUDIO: ele ja entrega ALSA (pipewire-alsa),
+O PipeWire e o nucleo do SPECTER: ele ja entrega ALSA (pipewire-alsa),
 JACK (pipewire-jack) e Pulse (pipewire-pulse), entao nao existe nada para
 "portar" — o painel so orquestra (RE 04).
 """

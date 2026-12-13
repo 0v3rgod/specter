@@ -1,4 +1,4 @@
-"""Autoteste headless do SPOOK AUDIO (não abre janela).
+"""Autoteste headless do SPECTER (não abre janela).
 
     python3 spook-audio.py --check
     # ou
@@ -382,7 +382,7 @@ CASOS = [
 
 
 def main() -> int:
-    print("SPOOK AUDIO — autoteste")
+    print("SPECTER — autoteste")
     print("=" * 62)
     falhas = 0
     for nome, fn in CASOS:
