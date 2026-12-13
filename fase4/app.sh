@@ -38,4 +38,4 @@ export ARDOUR_DLL_PATH="$ARD_LIB"
 export VAMP_PATH="$ARD_LIB/vamp"
 export GTK2_RC_FILES=/dev/null
 
-exec "$HERE/spook-audio" "$@"
+exec "$HERE/specter" "$@"

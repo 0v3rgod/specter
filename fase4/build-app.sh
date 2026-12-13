@@ -27,7 +27,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$HERE/src/ardour"
 BUILD="$HERE/build"
 OBJ="$BUILD/app"
-OUT="$HERE/spook-audio"
+OUT="$HERE/specter"
 ARD_LIBDIR="$HERE/vendor/ardour/lib"
 
 if [ ! -d "$ARD_LIBDIR" ]; then
@@ -48,7 +48,7 @@ INC+=(-I"$SRC/libs/ctrl-interface/control_protocol")
 DEFS=(
   -DPROGRAM_NAME='"SPECTER"'
   -DVERSIONSTRING='"SPECTER 0.1 (Ardour 9.8 core)"'
-  -DPACKAGE='"spook-audio"'
+  -DPACKAGE='"specter"'
 )
 
 # -DWAF_BUILD e OBRIGATORIO (ver PoC-ENGINE.md): sem ele USE_TLSF fica

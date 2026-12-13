@@ -1,3 +1,0 @@
-#!/bin/sh
-# SPECTER — lançador
-exec /usr/bin/python3 "$HOME/spook-audio/spook-audio.py" "$@"
