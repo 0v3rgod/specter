@@ -87,4 +87,8 @@ Fora do escopo: comprometimento da conta do usuário ou de um plugin de terceiro
 
 ## Licença
 
-GPL-3.0-or-later — o binário linka `libardour` (GPL). Código próprio sob GPL-3.0; dependências de terceiros mantêm suas licenças (GPL/LGPL/MIT).
+GPL-3.0-or-later para o código próprio do SPECTER.
+
+O SPECTER linka e distribui o runtime e os headers do **Ardour** (`libardour`), projeto licenciado sob **GPL-2.0-or-later** (https://ardour.org). O código do Ardour mantém sua licença e seus avisos de copyright originais. As duas licenças são compatíveis: o "or later" da GPL-2.0 permite usar o código sob GPL-3.0.
+
+Dependências de terceiros mantêm suas licenças (GPL/LGPL/MIT).
