@@ -67,8 +67,10 @@ SOURCES=(
   "$HERE/spook/core/engine.cc"
   "$HERE/spook/core/daw.cc"
   "$HERE/spook/core/plugins.cc"
+  "$HERE/spook/core/fx.cc"
   "$HERE/spook/core/scarlett.cc"
   "$HERE/spook/ui/main_window.cc"
+  "$HERE/spook/ui/fx_rack.cc"
 )
 
 echo "== compilando =="

@@ -13,6 +13,7 @@
 #include "ui/main_window.h"
 #include "core/log.h"
 #include "core/plugins.h"
+#include "ui/fx_rack.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -1354,6 +1355,15 @@ MainWindow::refresh_mixer ()
 			else if (m.is_midi) { cls (*bd, "midi"); }
 			bd->set_xalign (0.5f);
 			strip->pack_start (*bd, false, false, 0);
+
+			/* efeitos */
+			Gtk::Button* bfx = Gtk::manage (new Gtk::Button ("+ FX"));
+			bfx->set_tooltip_text ("adicionar e ajustar efeitos deste canal");
+			const std::string canal = m.name;
+			bfx->signal_clicked ().connect ([this, canal] () {
+				open_fx_rack (*this, _engine->session (), canal);
+			});
+			strip->pack_start (*bfx, false, false, 0);
 
 			/* pan */
 			Gtk::Scale* pan = Gtk::manage (new Gtk::Scale (
