@@ -7,6 +7,7 @@
 #include "ardour/automation_control.h"
 #include "ardour/parameter_descriptor.h"
 #include "ardour/plugin.h"
+#include "ardour/plugin_types.h"
 #include "ardour/plugin_insert.h"
 #include "ardour/route.h"
 #include "ardour/session.h"
@@ -60,6 +61,7 @@ add (Session* s, std::string const& route, std::string const& uri, std::string& 
 	std::shared_ptr<Route> r = find_route (s, route);
 	if (!r) { err = "canal não encontrado"; return false; }
 	PluginPtr p = find_plugin (*s, uri, ARDOUR::LV2);
+	if (!p) { p = find_plugin (*s, uri, ARDOUR::VST3); }
 	if (!p) { err = "plugin não carregou: " + uri; return false; }
 	/* Os headers do repo (Ardour git) medem 18192 bytes, mas a lib
 	 * vendorizada (9.8) aloca 18248 uteis para o PluginInsert: o

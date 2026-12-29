@@ -85,7 +85,7 @@ class FxRack : public Gtk::Dialog {
 		const Glib::ustring q = _search.get_text ().lowercase ();
 		int shown = 0;
 		for (PluginEntry const& e : plugin_list ()) {
-			if (e.type != "LV2") { continue; }
+			if (e.type != "LV2" && e.type != "VST3") { continue; }
 			if (Glib::ustring (e.name + " " + e.category).lowercase ().find (q) == Glib::ustring::npos) { continue; }
 			std::string tag = category_tag (e.category);
 			std::string tip = (e.category + " · " + e.io).c_str ();
