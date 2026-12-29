@@ -71,6 +71,10 @@ SOURCES=(
   "$HERE/spook/core/scarlett.cc"
   "$HERE/spook/ui/main_window.cc"
   "$HERE/spook/ui/fx_rack.cc"
+  "$HERE/spook/ui/eq_view.cc"
+  "$HERE/spook/ui/spectrum.cc"
+  "$HERE/spook/ui/meter.cc"
+  "$HERE/spook/ui/file_selector.cc"
 )
 
 echo "== compilando =="

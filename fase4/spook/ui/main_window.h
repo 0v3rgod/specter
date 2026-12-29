@@ -212,6 +212,7 @@ class MainWindow : public Gtk::Window {
 	bool _piano_drag_resize = false;
 	double _piano_drag_delta = 0.0;
 	int _piano_velocity = 100;
+	double _piano_quantize = 0.0; /* passo em beats: 0=off, 1, 0.5, 0.25, 0.125 */
 
 	/* MIXER: uma tira por rota, atualizada a cada tick */
 	struct StripUI {

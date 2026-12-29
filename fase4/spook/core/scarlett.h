@@ -31,7 +31,8 @@ struct CtlElem {
 
 class AlsaMixer {
   public:
-	AlsaMixer () : _ctl (0), _card (-1) {}
+	AlsaMixer () : _ctl (0), _card (-1) { _ctls.clear (); }
+	std::vector<CtlElem> _ctls;
 	~AlsaMixer () { close (); }
 
 	AlsaMixer (AlsaMixer const&) = delete;
@@ -56,6 +57,7 @@ class AlsaMixer {
 
 	/* Enumera TODOS os controles de mixer do cartao. */
 	bool read_all (std::vector<CtlElem>& out, std::string& err);
+	std::vector<CtlElem> get_ctls () const { return _ctls; }
 
 	/* Le um controle pelo nome exato. */
 	bool read_one (std::string const& name, CtlElem& out, std::string& err);

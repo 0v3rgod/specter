@@ -64,6 +64,20 @@ class FxRack : public Gtk::Dialog {
 		return b;
 	}
 
+	static std::string category_tag (std::string const& cat)
+	{
+		if (cat.empty ()) return "";
+		/* Tags simples por categoria */
+		if (cat.find ("dynamics") != std::string::npos) return "[DYN]";
+		if (cat.find ("eq") != std::string::npos) return "[EQ]";
+		if (cat.find ("reverb") != std::string::npos) return "[RVB]";
+		if (cat.find ("delay") != std::string::npos) return "[DEL]";
+		if (cat.find ("filter") != std::string::npos) return "[FLT]";
+		if (cat.find ("amp") != std::string::npos) return "[AMP]";
+		if (cat.find ("comp") != std::string::npos) return "[COMP]";
+		return "";
+	}
+
 	void fill_browser ()
 	{
 		_results.set_orientation (Gtk::ORIENTATION_VERTICAL);
@@ -73,7 +87,9 @@ class FxRack : public Gtk::Dialog {
 		for (PluginEntry const& e : plugin_list ()) {
 			if (e.type != "LV2") { continue; }
 			if (Glib::ustring (e.name + " " + e.category).lowercase ().find (q) == Glib::ustring::npos) { continue; }
-			Gtk::Button* b = button (e.name, (e.category + " · " + e.io).c_str ());
+			std::string tag = category_tag (e.category);
+			std::string tip = (e.category + " · " + e.io).c_str ();
+			Gtk::Button* b = button (e.name, tag.empty () ? tip.c_str () : (tip + " " + tag).c_str ());
 			const std::string uri = e.unique_id;
 			b->signal_clicked ().connect ([this, uri] () {
 				std::string err;

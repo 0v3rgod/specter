@@ -191,7 +191,17 @@ cmd_self_test ()
 	}
 	std::vector<spook::MidiNoteInfo> notas = daw.midi_notes (0, err);
 	if (!err.empty () || notas.size () != 2 ||
-	    !daw.move_midi_note (0, notas[0].id, 0.5, err) ||
+	    !daw.set_midi_note_velocity (0, notas[0].id, 42, err) ||
+	    !daw.set_midi_note_velocity (0, notas[1].id, 127, err)) {
+		std::cerr << "  [FALHA] set_midi_note_velocity: " << err << "\n";
+		return 6;
+	}
+	std::vector<spook::MidiNoteInfo> notas_v = daw.midi_notes (0, err);
+	if (!err.empty () || notas_v.size () != 2 || notas_v[0].velocity != 42 || notas_v[1].velocity != 127) {
+		std::cerr << "  [FALHA] set_midi_note_velocity valores: " << err << "\n";
+		return 6;
+	}
+	if (!daw.move_midi_note (0, notas[0].id, 0.5, err) ||
 	    !daw.resize_midi_note (0, notas[0].id, 1.5, err) ||
 	    !daw.remove_midi_note (0, notas[0].id, err) || daw.midi_notes (0, err).size () != 1) {
 		std::cerr << "  [FALHA] editar notas MIDI: " << err << "\n";

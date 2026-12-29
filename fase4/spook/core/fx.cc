@@ -141,6 +141,9 @@ params (Session* s, std::string const& route, unsigned n)
 		Param q;
 		q.port        = i;
 		q.label       = d.label;
+		q.unit        = d.unit == ARDOUR::ParameterDescriptor::HZ ? "Hz" :
+				d.unit == ARDOUR::ParameterDescriptor::DB ? "dB" :
+				d.unit == ARDOUR::ParameterDescriptor::MIDI_NOTE ? "note" : "";
 		q.lower       = d.lower;
 		q.upper       = d.upper;
 		q.normal      = d.normal;

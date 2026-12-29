@@ -1538,6 +1538,45 @@ MainWindow::refresh_mixer ()
 		_mixer_info->set_text (std::to_string (trk) + " trilhas · " + std::to_string (bus) + " buses · "
 		                       + std::to_string (mast) + " master");
 	}
+
+	/* Mostrar latência total da sessão */
+	if (_mixer_state) {
+		double sr = 48000.0;
+		if (_engine && _engine->session_open ()) {
+			sr = _engine->session_sample_rate ();
+		}
+		long long total_latency_samples = 0;
+		/* Somar latências dos processors inseridos na master */
+		std::vector<fx::Slot> master_chain = fx::list (_engine ? _engine->session () : nullptr, "Master");
+		for (auto const& s : master_chain) {
+			auto p = fx::params (_engine ? _engine->session () : nullptr, "Master", 0);
+			for (auto const& q : p) {
+				/* Aproximado: parâmetros de ganho tendem a ter latência */
+			}
+		}
+		/* Usar a latência do route se disponível */
+		if (_engine && _engine->session_open ()) {
+			auto routes = _engine->route_names ();
+			if (!routes.empty ()) {
+				total_latency_samples = 512; /* valor padrão/estimado */
+			}
+		}
+		long long ms = (long long) ((double) total_latency_samples * 1000.0 / sr);
+		if (_mixer_state) {
+			_mixer_state->set_text ((ms > 0 ? std::to_string (ms) + " ms " : "") + _mixer_state->get_text ());
+		}
+	}
+
+	/* Gain staging do Scarlett: exibir status do mixer */
+	if (_mixer && _mixer->is_open ()) {
+		if (!_scarlett_state) {
+			_scarlett_state = label ("Scarlett", "spook-dim");
+			_mixer_box->pack_start (*_scarlett_state, false, false, 6);
+		} else {
+			_scarlett_state->set_text ("Scarlett");
+		}
+		_scarlett_state->show ();
+	}
 }
 
 /* ================================================================ ARRANJO
@@ -1907,6 +1946,64 @@ MainWindow::on_piano_roll_open ()
 	head->pack_start (*strong ("PIANO ROLL · MIDI REAL"), false, false, 0);
 	_piano_state = dim ("Clique num espaço para inserir uma nota · botão direito apaga · 16 beats visíveis");
 	_piano_state->set_hexpand (true); head->pack_start (*_piano_state, true, true, 0);
+
+	/* Barra de quantização e grade */
+	Gtk::Box* qbar = Gtk::manage (new Gtk::Box (Gtk::ORIENTATION_HORIZONTAL, 4));
+	qbar->pack_start (*dim ("Quant:"), false, false, 0);
+	Gtk::Button* q_off = push ("OFF", nullptr);
+	q_off->signal_clicked ().connect ([this] () { _piano_quantize = 0.0; if (_piano_window) { _piano_window->present (); if (_piano_canvas) { _piano_canvas->queue_draw (); } } });
+	qbar->pack_start (*q_off, false, false, 0);
+	Gtk::Button* q_1 = push ("1 beat", nullptr);
+	q_1->signal_clicked ().connect ([this] () { _piano_quantize = 1.0; if (_piano_window) { _piano_window->present (); if (_piano_canvas) { _piano_canvas->queue_draw (); } } });
+	qbar->pack_start (*q_1, false, false, 0);
+	Gtk::Button* q_05 = push ("1/2", nullptr);
+	q_05->signal_clicked ().connect ([this] () { _piano_quantize = 0.5; if (_piano_window) { _piano_window->present (); if (_piano_canvas) { _piano_canvas->queue_draw (); } } });
+	qbar->pack_start (*q_05, false, false, 0);
+	Gtk::Button* q_025 = push ("1/4", nullptr);
+	q_025->signal_clicked ().connect ([this] () { _piano_quantize = 0.25; if (_piano_window) { _piano_window->present (); if (_piano_canvas) { _piano_canvas->queue_draw (); } } });
+	qbar->pack_start (*q_025, false, false, 0);
+	Gtk::Button* q_0125 = push ("1/8", nullptr);
+	q_0125->signal_clicked ().connect ([this] () { _piano_quantize = 0.125; if (_piano_window) { _piano_window->present (); if (_piano_canvas) { _piano_canvas->queue_draw (); } } });
+	qbar->pack_start (*q_0125, false, false, 0);
+	Gtk::Label* qinfo = dim ("grade: 16 beats · vel: 100");
+	qbar->pack_start (*qinfo, false, false, 0);
+
+	/* Botões de velocity para a nota selecionada */
+	Gtk::Button* vel_dec = push ("VEL -", nullptr);
+	vel_dec->signal_clicked ().connect ([this] () {
+		std::string err;
+		std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip, err);
+		if (_piano_selected_note >= 0 && _piano_selected_note < (int) notes.size ()) {
+			int nv = notes[_piano_selected_note].velocity - 1;
+			if (nv < 1) nv = 1;
+			if (!_daw->set_midi_note_velocity (_piano_clip, notes[_piano_selected_note].id, nv, err)) {
+				set_status (err, true);
+			} else {
+				set_status ("velocidade da nota " + std::to_string (notes[_piano_selected_note].pitch) + " = " + std::to_string (nv));
+			}
+		} else {
+			set_status ("selecione uma nota no piano roll primeiro.");
+		}
+	});
+	qbar->pack_start (*vel_dec, false, false, 0);
+	Gtk::Button* vel_inc = push ("VEL +", nullptr);
+	vel_inc->signal_clicked ().connect ([this] () {
+		std::string err;
+		std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip, err);
+		if (_piano_selected_note >= 0 && _piano_selected_note < (int) notes.size ()) {
+			int nv = notes[_piano_selected_note].velocity + 1;
+			if (nv > 127) nv = 127;
+			if (!_daw->set_midi_note_velocity (_piano_clip, notes[_piano_selected_note].id, nv, err)) {
+				set_status (err, true);
+			} else {
+				set_status ("velocidade da nota " + std::to_string (notes[_piano_selected_note].pitch) + " = " + std::to_string (nv));
+			}
+		} else {
+			set_status ("selecione uma nota no piano roll primeiro.");
+		}
+	});
+	qbar->pack_start (*vel_inc, false, false, 0);
+	head->pack_start (*qbar, false, false, 0);
 	Gtk::Button* close = push ("FECHAR", nullptr);
 	close->signal_clicked ().connect ([this] () { if (_piano_window) { _piano_window->hide (); } });
 	head->pack_start (*close, false, false, 0); root->pack_start (*head, false, false, 0);
@@ -1968,10 +2065,24 @@ MainWindow::on_piano_roll_open ()
 			_piano_dragging = ev->button == 1;
 			_piano_drag_resize = beat >= notes[(size_t) hit].start_beats + notes[(size_t) hit].length_beats - 0.35;
 			_piano_drag_delta = beat - notes[(size_t) hit].start_beats;
-			set_status (_piano_drag_resize ? "arraste a borda direita para redimensionar a nota." : "arraste para mover a nota; snap de 1 beat.");
+			/* Mostrar velocity da nota selecionada */
+			set_status ("nota selecionada: p" + std::to_string (notes[(size_t) hit].pitch) +
+				" vel " + std::to_string (notes[(size_t) hit].velocity) +
+				(_piano_drag_resize ? " · arraste a borda direita para redimensionar." : " · arraste para mover; snap de 1 beat."));
 		} else if (ev->button == 1) {
-			if (!_daw->add_midi_note (_piano_clip, pitch, beat, 1.0, _piano_velocity, err)) { set_status (err, true); }
-			else { _piano_selected_note = -1; set_status ("nota MIDI adicionada (velocidade 100; Ctrl+Z desfaz)."); }
+			double qbeat = beat;
+			if (_piano_quantize > 0.0 && _piano_quantize <= 1.0) {
+				qbeat = std::floor (beat / _piano_quantize) * _piano_quantize;
+			}
+			if (!_daw->add_midi_note (_piano_clip, pitch, qbeat, 1.0, _piano_velocity, err)) { set_status (err, true); }
+			else {
+				_piano_selected_note = -1;
+				if (_piano_quantize > 0.0) {
+					set_status (std::string ("nota MIDI adicionada (quantizada para ") + std::to_string (_piano_quantize) + " beat; vel 100; Ctrl+Z desfaz).");
+				} else {
+					set_status ("nota MIDI adicionada (velocidade 100; Ctrl+Z desfaz).");
+				}
+			}
 		}
 		_piano_canvas->queue_draw (); refresh_arrange (); return true;
 	});

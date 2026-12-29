@@ -16,6 +16,7 @@ struct Slot {
 struct Param {
 	unsigned    port = 0;
 	std::string label;
+	std::string unit;       ///< Unidade do parâmetro (Hz, dB, etc.)
 	float       lower = 0, upper = 1, normal = 0, value = 0;
 	bool        toggled = false, integer = false, logarithmic = false;
 	std::vector<std::pair<std::string, float> > points; /* valores enumerados */

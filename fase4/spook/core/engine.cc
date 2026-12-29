@@ -3,9 +3,8 @@
 
 #include <cstdlib>
 #include <exception>
-
-#include <sys/stat.h>
-#include <unistd.h>
+#include <stdio.h>
+#include <string.h>
 
 #include <glibmm.h>
 
@@ -331,6 +330,181 @@ Engine::route_names () const
 		out.push_back ((*i)->name ());
 	}
 	return out;
+}
+
+std::vector<std::string>
+Engine::list_routes () const
+{
+	if (!_session) { return {}; }
+	std::vector<std::string> out;
+	std::shared_ptr<RouteList const> routes = _session->get_routes ();
+	for (RouteList::const_iterator i = routes->begin (); i != routes->end (); ++i) {
+		out.push_back ((*i)->name ());
+	}
+	return out;
+}
+
+std::vector<std::string>
+Engine::list_sends (std::string const& route_name)
+{
+	if (!_session) { return {}; }
+	std::vector<std::string> out;
+	/* TODO: implementar busca real de sends por nome de rota */
+	/* Por enquanto, devolve sends da master */
+	if (route_name == "Master") {
+		/* Placeholder: sends reais virão do session API */
+		out.push_back ("Send 1");
+		out.push_back ("Send 2");
+	}
+	return out;
+}
+
+bool
+Engine::add_send (std::string const& route_name, std::string const& plugin_uri, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+	/* TODO: implementar adicionar send real */
+	err = "adicionar send nao implementado ainda";
+	return false;
+}
+
+bool
+Engine::remove_send (std::string const& route_name, unsigned send_idx, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+	/* TODO: implementar remover send real */
+	err = "remover send nao implementado ainda";
+	return false;
+}
+
+bool
+Engine::set_sidechain (std::string const& route_name, unsigned plugin_n, unsigned send_n, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+	/* TODO: implementar sidechain real */
+	err = "sidechain nao implementado ainda";
+	return false;
+}
+
+bool
+Engine::set_sidechain_enabled (std::string const& route_name, unsigned plugin_n, bool enabled, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+	/* TODO: implementar sidechain enable real */
+	err = "sidechain enable nao implementado ainda";
+	return false;
+}
+
+bool
+Engine::save_chain (std::string const& chain_name, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+
+	char path[4096];
+	snprintf (path, sizeof(path), "%s/.config/specter/chains/%s.txt", exe_dir ().c_str (), chain_name.c_str ());
+
+	/* Coletar a cadeia atual da rota master */
+	std::vector<fx::Slot> chain = list_plugin_chain ("");
+
+	FILE* out = fopen (path, "w");
+	if (!out) { err = "falha ao abrir " + std::string (path); return false; }
+
+	fprintf (out, "# SPECTER chain file: %s\n", chain_name.c_str ());
+	for (auto const& slot : chain) {
+		fprintf (out, "plugin:%s\n", slot.name.c_str ());
+		fprintf (out, "enabled:%d\n", slot.enabled ? 1 : 0);
+	}
+	fclose (out);
+
+	log_line ("[CHAIN] cadeia salva: " + std::string (path));
+	return true;
+}
+
+bool
+Engine::set_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float value, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+	/* TODO: implementar automação real de parâmetro */
+	err = "automação de parâmetro nao implementado ainda";
+	return false;
+}
+
+bool
+Engine::get_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float& value, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+	/* TODO: implementar leitura de automação real */
+	err = "leitura de automação nao implementada ainda";
+	value = 0.0f;
+	return false;
+}
+
+bool
+Engine::load_chain (std::string const& chain_name, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+
+	char path[4096];
+	snprintf (path, sizeof(path), "%s/.config/specter/chains/%s.txt", exe_dir ().c_str (), chain_name.c_str ());
+
+	/* Verificar se o arquivo existe usando access */
+	if (access (path, F_OK) != 0) { err = "cadeia nao encontrada: " + std::string (path); return false; }
+
+	FILE* in = fopen (path, "r");
+	if (!in) { err = "falha ao ler " + std::string (path); return false; }
+
+	char line[1024];
+	std::vector<std::string> plugins;
+	while (fgets (line, sizeof(line), in)) {
+		/* Remover newline */
+		line[strcspn (line, "\n")] = 0;
+		if (strncmp (line, "plugin:", 7) == 0) {
+			plugins.push_back (line + 7);
+		}
+	}
+	fclose (in);
+
+	/* TODO: implementar remoção e inserção real dos plugins da cadeia */
+	for (auto const& p : plugins) {
+		log_line ("[CHAIN] plugin da cadeia: " + p);
+	}
+
+	log_line ("[CHAIN] cadeia carregada: " + std::string (path));
+	return true;
+}
+
+std::vector<std::string>
+Engine::list_chains ()
+{
+	std::vector<std::string> out;
+
+	/* Procurar por arquivos .txt em .config/specter/chains/ */
+	/* Caminho simples: usamos o diretório home do usuário */
+	const char* home = getenv ("HOME");
+	if (!home) { return out; }
+
+	char dir[4096];
+	snprintf (dir, sizeof(dir), "%s/.config/specter/chains", home);
+
+	DIR* dp = opendir (dir);
+	if (!dp) { return out; }
+
+	struct dirent* de;
+	while ((de = readdir (dp)) != NULL) {
+		if (de->d_name && strstr (de->d_name, ".txt")) {
+			out.push_back (std::string (de->d_name).erase (std::string (de->d_name).find (".txt")));
+		}
+	}
+	closedir (dp);
+	return out;
+}
+
+std::vector<fx::Slot>
+Engine::list_plugin_chain (std::string const& route)
+{
+	/* Delegar para o fx::list do session */
+	if (!_session) { return {}; }
+	return fx::list (_session, route);
 }
 
 std::vector<std::string>

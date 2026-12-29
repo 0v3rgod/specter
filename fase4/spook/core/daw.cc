@@ -647,6 +647,24 @@ Daw::resize_midi_note (int clip_idx, unsigned long long id, double length_beats,
 }
 
 bool
+Daw::set_midi_note_velocity (int clip_idx, unsigned long long id, int velocity, std::string& err)
+{
+	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
+	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	std::shared_ptr<MidiRegion> midi = std::dynamic_pointer_cast<MidiRegion> (region);
+	if (!midi) { err = "o clip selecionado não é MIDI"; return false; }
+	velocity = std::max (1, std::min (127, velocity));
+	std::shared_ptr<MidiModel> model = midi->model ();
+	if (!model) { err = "modelo MIDI indisponível"; return false; }
+	std::shared_ptr<Evoral::Note<Temporal::Beats> > note = model->find_note ((Evoral::event_id_t) id);
+	if (!note) { err = "nota inexistente"; return false; }
+	MidiModel::NoteDiffCommand* cmd = model->new_note_diff_command ("SPOOK piano-roll: alterar velocidade");
+	cmd->change (note, MidiModel::NoteDiffCommand::Velocity, (uint8_t) velocity);
+	model->apply_diff_command_as_commit (*_session, cmd);
+	return true;
+}
+
+bool
 Daw::remove_midi_note (int clip_idx, unsigned long long id, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;

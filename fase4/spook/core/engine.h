@@ -13,6 +13,11 @@
 #include <string>
 #include <vector>
 
+#include "core/fx.h"
+
+#include <experimental/filesystem>
+namespace fs = std::experimental::filesystem;
+
 namespace ARDOUR {
 class AudioEngine;
 class Session;
@@ -73,6 +78,26 @@ class Engine {
 	std::vector<std::string> route_names () const;
 	/* devolve os nomes das trilhas criadas */
 	std::vector<std::string> add_audio_track (std::string const& name, unsigned int nchan = 2);
+
+	/* buses e sends */
+	std::vector<std::string> list_routes () const;
+	std::vector<std::string> list_sends (std::string const& route_name);
+	bool add_send (std::string const& route_name, std::string const& plugin_uri, std::string& err);
+	bool remove_send (std::string const& route_name, unsigned send_idx, std::string& err);
+
+/* sidechain */
+	bool set_sidechain (std::string const& route_name, unsigned plugin_n, unsigned send_n, std::string& err);
+	bool set_sidechain_enabled (std::string const& route_name, unsigned plugin_n, bool enabled, std::string& err);
+
+/* automação */
+	bool set_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float value, std::string& err);
+	bool get_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float& value, std::string& err);
+
+/* cadeias de plugins (presets por canal) */
+	bool save_chain (std::string const& chain_name, std::string& err);
+	bool load_chain (std::string const& chain_name, std::string& err);
+	std::vector<std::string> list_chains ();
+	std::vector<fx::Slot> list_plugin_chain (std::string const& route);
 
   private:
 	ARDOUR::AudioEngine* _engine;

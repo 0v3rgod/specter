@@ -145,6 +145,7 @@ class Daw {
 	                    double length_beats, int velocity, std::string& err);
 	bool move_midi_note (int clip_idx, unsigned long long id, double start_beats, std::string& err);
 	bool resize_midi_note (int clip_idx, unsigned long long id, double length_beats, std::string& err);
+	bool set_midi_note_velocity (int clip_idx, unsigned long long id, int velocity, std::string& err);
 	bool remove_midi_note (int clip_idx, unsigned long long id, std::string& err);
 	/* Importação segura: abre o arquivo como fonte externa e cria uma Region
 	 * real na Playlist. Não arma entrada nem inicia o motor de áudio. */
