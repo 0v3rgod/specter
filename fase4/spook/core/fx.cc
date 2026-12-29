@@ -1,4 +1,5 @@
 #include "core/fx.h"
+#include "core/sandbox.h"
 
 #include <algorithm>
 #include <memory>
@@ -60,6 +61,7 @@ add (Session* s, std::string const& route, std::string const& uri, std::string& 
 {
 	std::shared_ptr<Route> r = find_route (s, route);
 	if (!r) { err = "canal não encontrado"; return false; }
+	if (!is_plugin_allowed (uri)) { err = "plugin fora da sandbox (não permitido): " + uri; return false; }
 	PluginPtr p = find_plugin (*s, uri, ARDOUR::LV2);
 	if (!p) { p = find_plugin (*s, uri, ARDOUR::VST3); }
 	if (!p) { err = "plugin não carregou: " + uri; return false; }
