@@ -38,6 +38,7 @@
 #include "core/daw.h"
 #include "core/engine.h"
 #include "core/log.h"
+#include "core/spook_remote.h"
 #include "ui/main_window.h"
 
 #include "ardour/revision.h"
@@ -324,6 +325,9 @@ int
 run_gui (int argc, char** argv)
 {
 	Glib::set_application_name ("SPECTER");
+
+	/* Item 21: servidor remoto SPOOK — off por padrão (SPOOK_REMOTE=1 liga). */
+	spook::start_remote_server ();
 	/* Identidade da JANELA para o compositor (Hyprland/quickshell casam isto
 	 * com o .desktop de mesmo id para achar o ícone e o app certo).
 	 * Wayland (gdkwindow-wayland.c): app_id = g_get_prgname(), e SÓ usa

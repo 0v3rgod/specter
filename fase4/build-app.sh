@@ -70,6 +70,7 @@ SOURCES=(
   "$HERE/spook/core/fx.cc"
   "$HERE/spook/core/scarlett.cc"
   "$HERE/spook/core/gain_stage.cc"
+  "$HERE/spook/core/spook_remote.cc"
   "$HERE/spook/ui/main_window.cc"
   "$HERE/spook/ui/fx_rack.cc"
   "$HERE/spook/ui/eq_view.cc"
