@@ -2,23 +2,19 @@ name: CI
 
 on:
   push:
+    branches: [fx-rack]
   pull_request:
 
 jobs:
-  build-and-test:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Build SPECTER
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config \
-            libgtkmm-3.0-dev libglibmm-2.4-dev libcairo2-dev \
-            libasound2-dev xvfb python3
-
-      - name: Build
-        run: ./fase4/build-app.sh
+          ./fase4/build-app.sh
 
       - name: Self-test
-        run: env SPOCK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
+        run: |
+          env SPOOK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
