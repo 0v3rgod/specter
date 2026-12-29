@@ -886,6 +886,11 @@ MainWindow::build_toolbar ()
 	b->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_track_new_midi));
 	t->pack_start (*b, false, false, 0);
 
+	b = tool ("METAL");
+	b->set_tooltip_text ("template metal: cria trilhas e cadeias (item 17)");
+	b->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_template_metal));
+	t->pack_start (*b, false, false, 0);
+
 	t->pack_start (*label ("│", "spook-tool-sep"), false, false, 0);
 
 	b = tool ("MARCADOR");
@@ -3018,6 +3023,34 @@ MainWindow::on_track_new ()
 	refresh_mixer ();
 	refresh_transport ();
 	set_status ("trilhas de áudio criadas: " + std::to_string ((long) made.size ()));
+}
+
+void
+MainWindow::on_template_metal ()
+{
+	if (!_daw->attached ()) { set_status ("abra uma sessão primeiro.", true); return; }
+	/* Item 17: template metal — cria trilhas e aplica cadeias. */
+	std::string err;
+	std::vector<std::string> names;
+	/* Bateria: trilha MIDI */
+	names = _daw->new_midi_track ("Bateria");
+	if (names.empty ()) { set_status ("falha ao criar Bateria", true); return; }
+	/* Guitarra: trilha de áudio + cadeia (a-comp + a-eq) */
+	names = _daw->new_audio_track ("Guitarra", 2);
+	if (names.empty ()) { set_status ("falha ao criar Guitarra", true); return; }
+	if (!fx::add (_engine->session (), "Guitarra", "urn:ardour:a-comp", err)) { set_status (err, true); }
+	if (!fx::add (_engine->session (), "Guitarra", "urn:ardour:a-eq", err)) { set_status (err, true); }
+	/* Baixo: trilha de áudio + cadeia (a-comp) */
+	names = _daw->new_audio_track ("Baixo", 2);
+	if (names.empty ()) { set_status ("falha ao criar Baixo", true); return; }
+	if (!fx::add (_engine->session (), "Baixo", "urn:ardour:a-comp", err)) { set_status (err, true); }
+	/* Voz: trilha de áudio + cadeia (a-comp + a-eq) */
+	names = _daw->new_audio_track ("Voz", 2);
+	if (names.empty ()) { set_status ("falha ao criar Voz", true); return; }
+	if (!fx::add (_engine->session (), "Voz", "urn:ardour:a-comp", err)) { set_status (err, true); }
+	if (!fx::add (_engine->session (), "Voz", "urn:ardour:a-eq", err)) { set_status (err, true); }
+	refresh_mixer ();
+	set_status ("template metal criado: Bateria, Guitarra, Baixo, Voz.");
 }
 
 void

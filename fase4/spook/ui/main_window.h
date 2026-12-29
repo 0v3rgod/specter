@@ -87,6 +87,7 @@ class MainWindow : public Gtk::Window {
 	void on_session_close ();
 	void on_track_new ();
 	void on_track_new_midi ();
+	void on_template_metal ();
 	void on_track_remove ();
 	void on_arranger_add ();
 	void on_arranger_midi_clip ();
