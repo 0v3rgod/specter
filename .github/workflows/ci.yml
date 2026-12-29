@@ -12,4 +12,4 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run self-test
-        run: env SPOOK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
+        run: xvfb-run -a env SPOOK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
