@@ -78,6 +78,7 @@ struct MidiNoteInfo {
 	int                velocity = 100;
 	double             start_beats = 0.0;
 	double             length_beats = 1.0;
+	int                scale_degree = -1; /* -1 = outside scale, 0-6 = degree */
 };
 
 /* Faixa de texto com tempo (item 19). Tempo em beats na sessão. */
