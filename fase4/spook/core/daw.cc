@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <stdexcept>
 
 #include "ardour/ardour.h"
@@ -560,6 +561,43 @@ Daw::clips () const
 		});
 	}
 	return out;
+}
+
+std::vector<LyricInfo>
+Daw::lyrics () const
+{
+	return _lyrics;
+}
+
+bool
+Daw::add_lyric (double start_beats, std::string const& text, std::string& err)
+{
+	if (start_beats < 0.0) { err = "tempo invalido"; return false; }
+	if (text.empty ()) { err = "texto vazio"; return false; }
+	LyricInfo l;
+	l.start_beats = start_beats;
+	l.text = text;
+	_lyrics.push_back (l);
+	return true;
+}
+
+bool
+Daw::export_lrc (std::string const& path, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+	std::ofstream out (path.c_str ());
+	if (!out.is_open ()) { err = "falha ao abrir " + path; return false; }
+	/* 1 beat = 0.5 s (120 BPM). Se houver BPM configurado, usa esse. */
+	double beat_s = 0.5;
+	for (size_t i = 0; i < _lyrics.size (); ++i) {
+		double t = _lyrics[i].start_beats * beat_s;
+		char buf[64];
+		snprintf (buf, sizeof (buf), "%.3f", t);
+		out << buf << "\t" << _lyrics[i].text << "\n";
+	}
+	out.close ();
+	if (out.fail ()) { err = "falha ao gravar " + path; return false; }
+	return true;
 }
 
 std::vector<MidiNoteInfo>

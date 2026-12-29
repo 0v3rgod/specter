@@ -209,6 +209,33 @@ cmd_self_test ()
 	}
 	std::cout << "  [ok] clip MIDI material/editável: " << daw.clips ().size () << " clip(s), " << daw.midi_notes (0, err).size () << " nota(s)\n";
 
+	/* Item 19: letras — adicionar faixa de texto e exportar .lrc */
+	if (!daw.add_lyric (4.0, "Refrão 1", err) || !daw.add_lyric (8.0, "Solo", err)) {
+		std::cerr << "  [FALHA] adicionar lyric: " << err << "\n";
+		return 6;
+	}
+	std::vector<spook::LyricInfo> lrs = daw.lyrics ();
+	if (lrs.size () != 2 || lrs[0].text != "Refrão 1" || lrs[1].text != "Solo") {
+		std::cerr << "  [FALHA] lyrics: " << err << "\n";
+		return 6;
+	}
+	const std::string lrc_path = sdir + "/letras.lrc";
+	if (!daw.export_lrc (lrc_path, err)) {
+		std::cerr << "  [FALHA] exportar .lrc: " << err << "\n";
+		return 6;
+	}
+	/* Verificar conteudo do .lrc */
+	FILE* lf = fopen (lrc_path.c_str (), "r");
+	if (!lf) { std::cerr << "  [FALHA] abrir .lrc\n"; return 6; }
+	char lbuf[256] = {0};
+	if (!fgets (lbuf, sizeof (lbuf), lf) || strstr (lbuf, "Refrão 1") == nullptr) {
+		std::cerr << "  [FALHA] .lrc sem texto correto\n";
+		fclose (lf);
+		return 6;
+	}
+	fclose (lf);
+	std::cout << "  [ok] lyrics: " << lrs.size () << " faixa(s), .lrc exportado\n";
+
 	/* Fixture deliberadamente gerada no /tmp: confirma a rota de importação
 	 * sem capturar/reproduzir nenhum som real. */
 	const std::string wav = sdir + "/silencio-fixture.wav";

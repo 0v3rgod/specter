@@ -80,6 +80,13 @@ struct MidiNoteInfo {
 	double             length_beats = 1.0;
 };
 
+/* Faixa de texto com tempo (item 19). Tempo em beats na sessão. */
+struct LyricInfo {
+	int         route_idx = -1;
+	double     start_beats = 0.0;
+	std::string text;
+};
+
 class Daw {
   public:
 	Daw ();
@@ -138,6 +145,10 @@ class Daw {
 	bool duplicate_clip (int clip_idx, std::string& err);
 	bool remove_clip (int clip_idx, std::string& err);
 	std::vector<ClipInfo> clips () const;
+	/* Letras (item 19) */
+	std::vector<LyricInfo> lyrics () const;
+	bool add_lyric (double start_beats, std::string const& text, std::string& err);
+	bool export_lrc (std::string const& path, std::string& err);
 	/* Edição de notas passa pelo MidiModel/NoteDiffCommand do Ardour, entrando
 	 * no histórico da sessão (Ctrl+Z), em vez de escrever bytes MIDI na mão. */
 	std::vector<MidiNoteInfo> midi_notes (int clip_idx, std::string& err) const;
@@ -194,6 +205,8 @@ class Daw {
 	ARDOUR::Route* route_at (int idx) const;
 	bool find_clip (int idx, std::shared_ptr<ARDOUR::Playlist>& playlist,
 	                std::shared_ptr<ARDOUR::Region>& region) const;
+
+	std::vector<LyricInfo> _lyrics;
 
 	ARDOUR::Session*         _session;
 	std::unique_ptr<BasicUI> _ui;
