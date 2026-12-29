@@ -13,6 +13,7 @@
 #include "ui/main_window.h"
 #include "core/log.h"
 #include "core/plugins.h"
+#include "core/gain_stage.h"
 #include "ui/fx_rack.h"
 
 #include <cstdio>
@@ -1567,15 +1568,35 @@ MainWindow::refresh_mixer ()
 		}
 	}
 
-	/* Gain staging do Scarlett: exibir status do mixer */
+	/* Gain staging do Scarlett: ler níveis (Level Meter) e sugerir ganho
+	 * para atingir -18 dBFS (item 18). */
 	if (_mixer && _mixer->is_open ()) {
-		if (!_scarlett_state) {
-			_scarlett_state = label ("Scarlett", "spook-dim");
-			_mixer_box->pack_start (*_scarlett_state, false, false, 6);
-		} else {
-			_scarlett_state->set_text ("Scarlett");
+		std::vector<long> meters;
+		std::string meter_err;
+		if (_mixer->read_meters (meters, meter_err)) {
+			double peak_db = -120.0;
+			for (size_t i = 0; i < meters.size (); ++i) {
+				double db = (double) meters[i] / 4095.0 * 6.0206 - 90.3;
+				if (db > peak_db) { peak_db = db; }
+			}
+			double g = spook::suggested_gain_db (peak_db);
+			if (!_scarlett_state) {
+				_scarlett_state = label ("Scarlett", "spook-dim");
+				_mixer_box->pack_start (*_scarlett_state, false, false, 6);
+			} else {
+				_scarlett_state->set_text ("Scarlett");
+			}
+			_scarlett_state->show ();
+			/* Status adicional com pico e ganho sugerido */
+			std::string gs = "Scarlett: pico " + std::to_string (peak_db) + " dBFS · ganho sugerido " + std::to_string (g) + " dB";
+			if (!_scarlett_gain_state) {
+				_scarlett_gain_state = label (gs.c_str (), "spook-dim");
+				_mixer_box->pack_start (*_scarlett_gain_state, false, false, 6);
+			} else {
+				_scarlett_gain_state->set_text (gs.c_str ());
+			}
+			_scarlett_gain_state->show ();
 		}
-		_scarlett_state->show ();
 	}
 }
 
@@ -3317,6 +3338,8 @@ MainWindow::build_scarlett_tab ()
 
 	_scarlett_state = dim ("");
 	b->pack_start (*_scarlett_state, false, false, 0);
+	_scarlett_gain_state = dim ("");
+	b->pack_start (*_scarlett_gain_state, false, false, 0);
 
 	/* O Level Meter é volátil e merece cadência maior que o tick de 500 ms;
 	 * o update checa sozinho se o mixer está aberto e a aba visível. */
