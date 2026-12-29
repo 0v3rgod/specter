@@ -11,6 +11,7 @@
  */
 
 #include "ui/main_window.h"
+#include "core/fx.h"
 #include "core/log.h"
 #include "core/plugins.h"
 #include "core/gain_stage.h"
@@ -1252,6 +1253,39 @@ MainWindow::build_mixer_tab ()
 		refresh_mixer ();
 	});
 	head->pack_start (*b4, false, false, 0);
+
+	/* Item 16: botão A/B — alterna entre cadeia processada e referência (bypass). */
+	Gtk::Button* ab = tool ("A/B");
+	ab->set_tooltip_text ("alterna entre cadeia processada (A) e referência/bypass (B)");
+	ab->signal_clicked ().connect ([this, ab] () {
+		if (!_daw->attached ()) { return; }
+		std::string err;
+		_ab_active = !_ab_active;
+		if (_ab_active) {
+			/* Bypass global: desativa todos os plugins das trilhas */
+			std::vector<RouteStrip> ss = _daw->strips ();
+			for (size_t i = 0; i < ss.size (); ++i) {
+				std::vector<fx::Slot> chain = fx::list (_engine->session (), ss[i].name);
+				for (size_t j = 0; j < chain.size (); ++j) {
+					fx::bypass (_engine->session (), ss[i].name, (unsigned) j, false);
+				}
+			}
+			ab->set_label ("B (ref)");
+			if (_mixer_state) { _mixer_state->set_text ("referência (bypass global)"); }
+		} else {
+			std::vector<RouteStrip> ss = _daw->strips ();
+			for (size_t i = 0; i < ss.size (); ++i) {
+				std::vector<fx::Slot> chain = fx::list (_engine->session (), ss[i].name);
+				for (size_t j = 0; j < chain.size (); ++j) {
+					fx::bypass (_engine->session (), ss[i].name, (unsigned) j, true);
+				}
+			}
+			ab->set_label ("A (proc)");
+			if (_mixer_state) { _mixer_state->set_text ("cadeia processada"); }
+		}
+		refresh_mixer ();
+	});
+	head->pack_start (*ab, false, false, 0);
 
 	Gtk::Label* sp = Gtk::manage (new Gtk::Label (""));
 	head->pack_start (*sp, true, true, 0);

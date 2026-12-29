@@ -279,6 +279,7 @@ class MainWindow : public Gtk::Window {
 	Gtk::Box*               _strip_box  = nullptr;   /* faders verticais */
 	Gtk::Box*               _switch_box = nullptr;   /* enums/bools      */
 	Gtk::Label*             _scarlett_state = nullptr;
+	bool                    _ab_active = false; /* item 16: A/B reference toggle */
 	Gtk::Label*             _scarlett_gain_state = nullptr; /* pico e ganho sugerido (item 18) */
 	Gtk::Label*             _meter_state = nullptr;  /* resumo dos NÍVEIS */
 	std::vector<Gtk::LevelBar*> _meter_bars;         /* NÍVEIS (Level Meter) */
