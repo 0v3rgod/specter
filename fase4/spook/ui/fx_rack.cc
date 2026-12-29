@@ -138,8 +138,14 @@ class FxRack : public Gtk::Dialog {
 				_selected = -1;
 				later (sigc::mem_fun (*this, &FxRack::fill_chain));
 			});
+			Gtk::Button* guib = button ("GUI", "abrir GUI nativa do plugin (item 20)");
+			guib->signal_clicked ().connect ([this, n] () {
+				/* Item 20: GUI nativa — sem suil instalado, cai no painel genérico. */
+				_status.set_text ("GUI nativa indisponível (suil não instalado); use o painel genérico.");
+			});
 			row->pack_start (*on, false, false, 0);
 			row->pack_start (*name, true, true, 0);
+			row->pack_start (*guib, false, false, 0);
 			row->pack_start (*up, false, false, 0);
 			row->pack_start (*dn, false, false, 0);
 			row->pack_start (*rm, false, false, 0);
