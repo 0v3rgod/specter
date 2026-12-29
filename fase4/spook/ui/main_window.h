@@ -92,6 +92,7 @@ class MainWindow : public Gtk::Window {
 	void on_arranger_midi_clip ();
 	void on_arranger_clip_duplicate ();
 	void on_arranger_clip_delete ();
+	void on_arranger_clip_fade_toggle ();
 	void on_arranger_import_audio ();
 	void on_piano_roll_open ();
 	void on_route_duplicate (int idx);

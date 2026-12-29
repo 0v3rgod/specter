@@ -665,6 +665,18 @@ Daw::set_midi_note_velocity (int clip_idx, unsigned long long id, int velocity, 
 }
 
 bool
+Daw::set_region_fade (int clip_idx, bool fade_in, bool fade_out, std::string& err)
+{
+	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
+	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	std::shared_ptr<AudioRegion> audio = std::dynamic_pointer_cast<AudioRegion> (region);
+	if (!audio) { err = "o clip selecionado não suporta fade (so audio)"; return false; }
+	if (fade_in) { audio->set_fade_in_active (true); }
+	if (fade_out) { audio->set_fade_out_active (true); }
+	return true;
+}
+
+bool
 Daw::remove_midi_note (int clip_idx, unsigned long long id, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;

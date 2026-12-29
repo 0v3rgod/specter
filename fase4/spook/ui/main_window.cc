@@ -1629,6 +1629,10 @@ MainWindow::build_arrange_tab ()
 	del_clip->set_tooltip_text ("apaga o clip selecionado");
 	del_clip->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_arranger_clip_delete));
 	tools->pack_start (*del_clip, false, false, 0);
+	Gtk::Button* fade_clip = push ("TOGGLE FADE", nullptr);
+	fade_clip->set_tooltip_text ("ativa/desativa fade in no clip selecionado");
+	fade_clip->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_arranger_clip_fade_toggle));
+	tools->pack_start (*fade_clip, false, false, 0);
 	Gtk::Button* piano = push ("PIANO ROLL", "accent");
 	piano->set_tooltip_text ("abre o editor de notas do clip MIDI selecionado");
 	piano->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_piano_roll_open));
@@ -1888,6 +1892,15 @@ MainWindow::on_arranger_clip_delete ()
 	if (!_daw->remove_clip (_arrange_selected_clip, err)) { set_status (err, true); return; }
 	_arrange_selected_clip = -1;
 	refresh_arrange (); set_status ("clip apagado.");
+}
+
+void
+MainWindow::on_arranger_clip_fade_toggle ()
+{
+	if (!_daw->attached () || _arrange_selected_clip < 0) { set_status ("selecione um clip no Arranjo primeiro.", true); return; }
+	std::string err;
+	if (!_daw->set_region_fade (_arrange_selected_clip, true, false, err)) { set_status (err, true); return; }
+	refresh_arrange (); set_status ("fade in ativado no clip selecionado.");
 }
 
 void
