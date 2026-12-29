@@ -6,15 +6,24 @@ on:
   pull_request:
 
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build SPECTER
+      - name: Install build dependencies
         run: |
-          ./fase4/build-app.sh
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libgtkmm-3.0-dev \
+            libglibmm-2.4-dev \
+            libcairo2-dev \
+            libasound2-dev \
+            xvfb
+
+      - name: Build
+        run: ./fase4/build-app.sh
 
       - name: Self-test
-        run: |
-          env SPOOK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
+        run: env SPOOK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
