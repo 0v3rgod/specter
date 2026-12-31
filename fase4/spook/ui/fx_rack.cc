@@ -195,7 +195,49 @@ class FxRack : public Gtk::Dialog {
 				add_slider (p, n);
 			}
 		}
-		_controls.show_all ();
+
+  /* Item 4: equalizador grafico Cairo - mostrar se plugin parecer EQ */
+  EqView* eq_view = nullptr;
+  std::vector<EqBand> eq_bands;
+  bool is_eq = false;
+  for (fx::Param const& p : fx::params (_s, _route, n)) {
+    std::string lbl = p.label.lowercase ();
+    if (lbl.find ("eq") != std::string::npos || lbl.find ("frequency") != std::string::npos ||
+        lbl.find ("gain") != std::string::npos || lbl.find ("q") != std::string::npos) {
+      is_eq = true;
+      break;
+    }
+  }
+  if (is_eq) {
+    int band_idx = 0;
+    for (fx::Param const& p : fx::params (_s, _route, n)) {
+      if (band_idx >= 3) break;
+      std::string lbl = p.label.lowercase ();
+      EqBand b;
+      b.label = p.label;
+      b.enabled = true;
+      if (lbl.find ("frequency") != std::string::npos || lbl.find ("freq") != std::string::npos) {
+        b.frequency = std::max (20.0f, std::min (20000.0f, p.value));
+        b.gain = 0.0f;
+      } else if (lbl.find ("gain") != std::string::npos) {
+        b.gain = p.value;
+        b.frequency = 1000.0f;
+      } else if (lbl.find ("q") != std::string::npos || lbl.find ("bandwidth") != std::string::npos) {
+        b.q = p.value;
+        b.frequency = 1000.0f;
+      } else {
+        b.frequency = 1000.0f;
+        b.gain = p.value;
+      }
+      b.q = 1.0f;
+      eq_bands.push_back (b);
+      band_idx++;
+    }
+    if (!eq_bands.empty ()) {
+      EqView* eq_view = new EqView ();
+      eq_view->set_bands (eq_bands);
+      _controls.pack_start (*eq_view, false, false, 6);
+    }		_controls.show_all ();
 	}
 
 	/* Frequências usam escala logarítmica: o slider vai de 0 a 1. */
