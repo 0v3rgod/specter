@@ -22,6 +22,10 @@
 /* O libardour deixa vstfx_* indefinidos de proposito (headless/misc.cc); quem
  * linka tem de fornecer. Vale para qualquer binario nosso. */
 #include "ardour/vst_types.h"
+
+#include "ardour/plugin_insert.h"
+
+#include "core/sandbox.h"
 int  vstfx_init (void*) { return 0; }
 void vstfx_exit () {}
 void vstfx_destroy_editor (VSTState*) {}
@@ -392,9 +396,38 @@ bool
 Engine::add_send (std::string const& route_name, std::string const& plugin_uri, std::string& err)
 {
 	if (!_session) { err = "nenhuma sessao aberta"; return false; }
-	/* TODO: implementar adicionar send real */
-	err = "adicionar send nao implementado ainda";
-	return false;
+
+	std::shared_ptr<Route> r = _session->route_by_name (route_name);
+	if (!r) { err = "canal nao encontrado: " + route_name; return false; }
+
+	if (!is_plugin_allowed (plugin_uri)) { err = "plugin fora da sandbox (nao permitido): " + plugin_uri; return false; }
+
+	PluginPtr p = find_plugin (*_session, plugin_uri, ARDOUR::LV2);
+	if (!p) { p = find_plugin (*_session, plugin_uri, ARDOUR::VST3); }
+	if (!p) { err = "plugin nao carregou: " + plugin_uri; return false; }
+
+	/* Os headers do repo (Ardour git) medem 18192 bytes, mas a lib
+	 * vendorizada (9.8) aloca 18248 uteis para o PluginInsert: o
+	 * construtor dela escreve alem do nosso sizeof e corrompe o heap.
+	 * Alocamos com folga e destruimos manualmente via deleter. */
+	const size_t slack = 65536;
+	void* mem = ::operator new (sizeof (PluginInsert) + slack);
+	PluginInsert* raw = new (mem) PluginInsert (*_session, *r, p);
+	std::shared_ptr<PluginInsert> holder (raw, [mem] (PluginInsert* q) {
+		q->~PluginInsert ();
+		::operator delete (mem);
+	});
+
+	/* Adicionar como processador do tipo send (apos o fader) */
+	auto proc = std::static_pointer_cast<ARDOUR::Processor> (holder);
+	if (r->add_processor (proc, PostFader) != 0) {
+		err = "motor recusou a adicionar o processador";
+		::operator delete (mem);
+		return false;
+	}
+
+	_session->set_dirty ();
+	return true;
 }
 
 bool
