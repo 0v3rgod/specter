@@ -337,6 +337,39 @@ cmd_self_test ()
 	for (size_t i = 0; i < routes.size (); ++i) { std::cout << "        - " << routes[i] << "\n"; }
 	if (routes.empty ()) { std::cerr << "  [FALHA] nenhuma rota (o motor nao criou nada)\n"; return 6; }
 
+	/* --- Salvar e reabrir a sessão (persistência) ---
+	 * Salva o estado na sessão com um nome de snapshot fixo, fecha e
+	 * reabre usando o mesmo nome — os clips/rotas devem persistir. */
+	{
+		const std::string snap = "selftest-reopened";
+		int __sr = engine.session ()->save_state (snap);
+		if (__sr != 0) {
+			std::cerr << "  [FALHA] salvar estado (code " << __sr << ")\n";
+			return 6;
+		}
+		std::cout << "  [ok] estado salvo (snapshot \"" << snap << "\")\n";
+		engine.close_session ();
+		std::cout << "  [ok] sessao fechada\n";
+		if (!engine.open_session (sdir, snap, err)) {
+			std::cerr << "  [FALHA] reabrir sessao: " << err << "\n";
+			return 6;
+		}
+		std::cout << "  [ok] sessao reaberta (snapshot \"" << snap << "\")\n";
+
+		/* Verificar clips e rotas */
+		daw.attach (engine.session ());
+		if (daw.clips ().size () < 2) {
+			std::cerr << "  [FALHA] clips sumiram após reabrir\n";
+			return 6;
+		}
+		std::cout << "  [ok] clips persistiram após reabrir: " << daw.clips ().size () << " clip(s)\n";
+		if (daw.route_names ().size () < 3) {
+			std::cerr << "  [FALHA] rotas sumiram após reabrir\n";
+			return 6;
+		}
+		std::cout << "  [ok] rotas persistiram após reabrir: " << daw.route_names ().size () << " rotas\n";
+	}
+
 	engine.close_session ();
 	std::cout << "  [ok] sessao fechada\n";
 	engine.stop_engine ();
