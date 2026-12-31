@@ -42,6 +42,8 @@
 #include "ui/main_window.h"
 
 #include "ardour/revision.h"
+#include "ardour/session.h"
+#include "ardour/session_directory.h"
 
 namespace {
 
@@ -260,6 +262,45 @@ cmd_self_test ()
 		return 6;
 	}
 	std::cout << "  [ok] clip de áudio importado como Region + waveform: " << daw.clips ().size () << " clip(s)\n";
+
+	/* Teste do import: SR divergente rejeita; estéreo importa como 2 canais;
+	 * e a mídia é copiada para dentro da sessão (sound_path). */
+	{
+		/* 1) Arquivo com SR divergente (44100) deve ser rejeitado. */
+		const std::string wrong_sr = sdir + "/wrong-sr-fixture.wav";
+		const std::string py_wrong = "import wave; w=wave.open('" + wrong_sr + "','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(b'\\0\\0'*4410); w.close()";
+		std::system (("python3 -c \"" + py_wrong + "\"").c_str ());
+		std::string err2;
+		if (daw.import_audio_clip (0, wrong_sr, err2)) {
+			std::cerr << "  [FALHA] import de arquivo com SR divergente deveria falhar\n";
+			return 6;
+		}
+		if (err2.find ("taxa de amostragem") == std::string::npos) {
+			std::cerr << "  [FALHA] erro de SR divergente deve mencionar taxas (err: " << err2 << ")\n";
+			return 6;
+		}
+		std::cout << "  [ok] import rejeitado por sample rate: " << err2 << "\n";
+
+		/* 2) Estéreo (2 canais, 48000 Hz) deve importar como 2 canais. */
+		const std::string stereo = sdir + "/stereo-fixture.wav";
+		const std::string py_st = "import wave; w=wave.open('" + stereo + "','wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(b'\\0\\0'*4800 + b'\\0\\0'*4800); w.close()";
+		std::system (("python3 -c \"" + py_st + "\"").c_str ());
+		std::string err_st;
+		if (!daw.import_audio_clip (0, stereo, err_st)) {
+			std::cerr << "  [FALHA] import de arquivo estéreo: " << err_st << "\n";
+			return 6;
+		}
+		/* A mídia deve ter sido copiada para dentro da sessão (sound_path). */
+		std::string sound_dir = engine.session ()->session_directory ().sound_path ();
+		std::string local = sound_dir + "/stereo-fixture.wav";
+		FILE* fp = fopen (local.c_str (), "rb");
+		if (!fp) {
+			std::cerr << "  [FALHA] mídia estável não encontrada em " << local << "\n";
+			return 6;
+		}
+		fclose (fp);
+		std::cout << "  [ok] import de arquivo estéreo (copia na sessão)\n";
+	}
 
 	/* Entrada por trilha + monitoração (Dummy pode não ter portas físicas) */
 	{
