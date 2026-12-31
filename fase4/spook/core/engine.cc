@@ -464,6 +464,81 @@ Engine::remove_send (std::string const& route_name, unsigned send_idx, std::stri
 }
 
 bool
+Engine::set_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float value, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+
+	std::shared_ptr<Route> r = _session->route_by_name (route_name);
+	if (!r) { err = "canal nao encontrado: " + route_name; return false; }
+
+	/* Encontrar o plugin insert n-ésimo na rota */
+	std::shared_ptr<PluginInsert> pi;
+	unsigned idx = 0;
+	r->foreach_processor ([&] (std::weak_ptr<Processor> wp) {
+		if (wp.expired ()) { ++idx; return; }
+		auto p = wp.lock ();
+		if (!p) { ++idx; return; }
+		if (idx == plugin_n) { pi = std::static_pointer_cast<PluginInsert> (p); }
+		++idx;
+	});
+
+	if (!pi) {
+		err = "indice de plugin invalido (max " + std::to_string (idx - 1) + ")";
+		return false;
+	}
+
+	/* Obter o AutomationControl no porto especificado via PluginInsert::control()
+	 * usando o mesmo padrão do fx::control_of (anonymous namespace em fx.cc). */
+	auto ctrl = pi->control (Evoral::Parameter (PluginAutomation, 0, param_idx));
+	auto ac = std::dynamic_pointer_cast<AutomationControl> (ctrl);
+	if (!ac) {
+		err = "parametro nao encontrado nao automacaovel";
+		return false;
+	}
+
+	ac->set_value (value, PBD::Controllable::NoGroup);
+	_session->set_dirty ();
+	return true;
+}
+
+bool
+Engine::get_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float& value, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessao aberta"; return false; }
+
+	std::shared_ptr<Route> r = _session->route_by_name (route_name);
+	if (!r) { err = "canal nao encontrado: " + route_name; return false; }
+
+	/* Encontrar o plugin insert n-ésimo na rota */
+	std::shared_ptr<PluginInsert> pi;
+	unsigned idx = 0;
+	r->foreach_processor ([&] (std::weak_ptr<Processor> wp) {
+		if (wp.expired ()) { ++idx; return; }
+		auto p = wp.lock ();
+		if (!p) { ++idx; return; }
+		if (idx == plugin_n) { pi = std::static_pointer_cast<PluginInsert> (p); }
+		++idx;
+	});
+
+	if (!pi) {
+		err = "indice de plugin invalido (max " + std::to_string (idx - 1) + ")";
+		return false;
+	}
+
+	/* Obter o AutomationControl no porto especificado via PluginInsert::control()
+	 * usando o mesmo padrão do fx::control_of (anonymous namespace em fx.cc). */
+	auto ctrl = pi->control (Evoral::Parameter (PluginAutomation, 0, param_idx));
+	auto ac = std::dynamic_pointer_cast<AutomationControl> (ctrl);
+	if (!ac) {
+		err = "parametro nao encontrado nao automacaovel";
+		return false;
+	}
+
+	value = ac->get_value ();
+	return true;
+}
+
+bool
 Engine::set_sidechain (std::string const& route_name, unsigned plugin_n, unsigned send_n, std::string& err)
 {
 	if (!_session) { err = "nenhuma sessao aberta"; return false; }
@@ -504,25 +579,6 @@ Engine::save_chain (std::string const& chain_name, std::string& err)
 
 	log_line ("[CHAIN] cadeia salva: " + std::string (path));
 	return true;
-}
-
-bool
-Engine::set_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float value, std::string& err)
-{
-	if (!_session) { err = "nenhuma sessao aberta"; return false; }
-	/* TODO: implementar automação real de parâmetro */
-	err = "automação de parâmetro nao implementado ainda";
-	return false;
-}
-
-bool
-Engine::get_parameter_automation (std::string const& route_name, unsigned plugin_n, unsigned param_idx, float& value, std::string& err)
-{
-	if (!_session) { err = "nenhuma sessao aberta"; return false; }
-	/* TODO: implementar leitura de automação real */
-	err = "leitura de automação nao implementada ainda";
-	value = 0.0f;
-	return false;
 }
 
 bool

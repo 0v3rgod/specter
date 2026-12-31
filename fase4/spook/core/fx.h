@@ -3,6 +3,9 @@
 #include <string>
 #include <vector>
 
+#include "ardour/automation_control.h"
+#include "ardour/plugin_insert.h"
+
 namespace ARDOUR { class Session; }
 
 namespace spook {
