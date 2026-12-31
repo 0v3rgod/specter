@@ -1921,6 +1921,9 @@ MainWindow::build_arrange_tab ()
 				_arrange_selected_clip = (int) i;
 				_arrange_drag_clip = (int) i;
 				_arrange_drag_resize = ev->x >= end - 10.0;
+				/* Início do gesto: a partir daqui, mover/redimensionar só
+				 * vira UM passo de undo (fechado no release). */
+				{ std::string edit_err; _daw->clip_edit_begin ((int) i, _arrange_drag_resize ? "SPOOK: redimensionar clip" : "SPOOK: mover clip", edit_err); }
 				const long long at = (long long) std::llround (((ev->x - 150.0) / px_bar) * samples_bar);
 				_arrange_drag_offset = at - clips[i].start;
 				refresh_arrange (); return true;
@@ -1952,7 +1955,13 @@ MainWindow::build_arrange_tab ()
 		refresh_arrange (); return true;
 	});
 	_arrange_canvas->signal_button_release_event ().connect ([this] (GdkEventButton*) -> bool {
-		if (_arrange_drag_clip >= 0) { _arrange_drag_clip = -1; _arrange_drag_resize = false; set_status ("clip atualizado (snap por compasso)."); }
+		if (_arrange_drag_clip >= 0) {
+			_arrange_drag_clip = -1; _arrange_drag_resize = false;
+			/* Fecha o gesto como um único passo de undo/redo. */
+			std::string edit_err;
+			if (!_daw->clip_edit_end (edit_err)) { set_status (edit_err, true); }
+			else { set_status ("clip atualizado (snap por compasso; Ctrl+Z desfaz)."); }
+		}
 		return true;
 	});
 

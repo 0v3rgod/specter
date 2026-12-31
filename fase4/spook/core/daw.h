@@ -143,6 +143,11 @@ class Daw {
 	bool add_midi_clip (int route_idx, std::string const& name, int bars, std::string& err);
 	bool move_clip (int clip_idx, long long start, std::string& err);
 	bool resize_clip (int clip_idx, long long end, std::string& err);
+	/* Arraste de clip como UM passo de undo: begin() zera o diff da playlist
+	 * no press; move/resize aplicam durante o gesto; end() empacota tudo
+	 * num comando reversível só (begin/commit + rdiff do libardour). */
+	bool clip_edit_begin (int clip_idx, std::string const& name, std::string& err);
+	bool clip_edit_end (std::string& err);
 	bool duplicate_clip (int clip_idx, std::string& err);
 	bool remove_clip (int clip_idx, std::string& err);
 	std::vector<ClipInfo> clips () const;
@@ -214,6 +219,10 @@ class Daw {
 
 	ARDOUR::Session*         _session;
 	std::unique_ptr<BasicUI> _ui;
+
+	/* Arraste de clip em andamento (ver clip_edit_begin/end). */
+	std::shared_ptr<ARDOUR::Playlist> _edit_playlist;
+	std::string                       _edit_name;
 };
 
 } // namespace spook

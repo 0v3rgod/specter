@@ -33,6 +33,7 @@
 #include "ardour/source_factory.h"
 #include "ardour/track.h"
 #include "ardour/types.h"
+#include "pbd/memento_command.h"
 
 #include "control_protocol/basic_ui.h"
 
@@ -379,7 +380,14 @@ Daw::add_arranger_section (std::string const& name, int bars, std::string& err)
 	const std::string titulo = name.empty () ? "Seção" : name;
 	Location* sec = new Location (*_session, timepos_t (start), timepos_t (end), titulo,
 	                             Location::Flags (Location::IsRangeMarker));
+	/* Undo via MementoCommand nas Locations (mesmo padrão do
+	 * Session::cut_copy_section): before/after em XML, dono é o comando. */
+	_session->begin_reversible_command ("SPOOK: criar seção");
+	XMLNode& before = _session->locations ()->get_state ();
 	_session->locations ()->add (sec, true);
+	XMLNode& after = _session->locations ()->get_state ();
+	_session->add_command (new MementoCommand<Locations> (*_session->locations (), &before, &after));
+	_session->commit_reversible_command ();
 	log_line ("[ARRANGER] + " + titulo + " (" + std::to_string (bars) + " compassos)");
 	return true;
 }
@@ -497,6 +505,9 @@ Daw::audio_waveform (int clip_idx, int columns, std::string& err) const
 	return peaks;
 }
 
+/* NOTA: move/resize NÃO registram undo sozinhos — são chamados a cada
+ * motion do arraste. O gesto inteiro vira um passo de undo via
+ * clip_edit_begin()/clip_edit_end() (press/release na UI). */
 bool
 Daw::move_clip (int idx, long long start, std::string& err)
 {
@@ -519,6 +530,31 @@ Daw::resize_clip (int idx, long long end, std::string& err)
 }
 
 bool
+Daw::clip_edit_begin (int idx, std::string const& name, std::string& err)
+{
+	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
+	if (!find_clip (idx, pl, r)) { err = "clip inexistente"; return false; }
+	_edit_playlist = pl;
+	_edit_name = name.empty () ? "SPOOK: editar clip" : name;
+	pl->clear_changes ();
+	pl->clear_owned_changes ();
+	return true;
+}
+
+bool
+Daw::clip_edit_end (std::string& err)
+{
+	if (!_session) { err = "nenhuma sessão aberta"; return false; }
+	if (!_edit_playlist) { err = "nenhum arraste de clip em andamento"; return false; }
+	_session->begin_reversible_command (_edit_name);
+	_edit_playlist->rdiff_and_add_command (_session);
+	_session->commit_reversible_command ();
+	_edit_playlist.reset ();
+	_edit_name.clear ();
+	return true;
+}
+
+bool
 Daw::duplicate_clip (int idx, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
@@ -526,7 +562,12 @@ Daw::duplicate_clip (int idx, std::string& err)
 	std::shared_ptr<Region> copy = RegionFactory::create (r, true);
 	if (!copy) { err = "não foi possível duplicar o clip"; return false; }
 	const samplepos_t to = r->position_sample () + r->length_samples ();
+	pl->clear_changes ();
+	pl->clear_owned_changes ();
 	pl->add_region (copy, timepos_t (to), 1.0, false);
+	_session->begin_reversible_command ("SPOOK: duplicar clip");
+	pl->rdiff_and_add_command (_session);
+	_session->commit_reversible_command ();
 	return true;
 }
 
@@ -535,7 +576,12 @@ Daw::remove_clip (int idx, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
 	if (!find_clip (idx, pl, r)) { err = "clip inexistente"; return false; }
+	pl->clear_changes ();
+	pl->clear_owned_changes ();
 	pl->remove_region (r);
+	_session->begin_reversible_command ("SPOOK: apagar clip");
+	pl->rdiff_and_add_command (_session);
+	_session->commit_reversible_command ();
 	return true;
 }
 
@@ -709,8 +755,13 @@ Daw::set_region_fade (int clip_idx, bool fade_in, bool fade_out, std::string& er
 	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<AudioRegion> audio = std::dynamic_pointer_cast<AudioRegion> (region);
 	if (!audio) { err = "o clip selecionado não suporta fade (so audio)"; return false; }
+	pl->clear_changes ();
+	pl->clear_owned_changes ();
 	if (fade_in) { audio->set_fade_in_active (true); }
 	if (fade_out) { audio->set_fade_out_active (true); }
+	_session->begin_reversible_command ("SPOOK: fade do clip");
+	pl->rdiff_and_add_command (_session);
+	_session->commit_reversible_command ();
 	return true;
 }
 
