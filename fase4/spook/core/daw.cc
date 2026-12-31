@@ -788,6 +788,12 @@ Daw::save (std::string& err)
 	return true;
 }
 
+bool
+Daw::session_dirty () const
+{
+	return _session && _session->dirty ();
+}
+
 void
 Daw::midi_panic ()
 {

@@ -173,6 +173,9 @@ class Daw {
 	void undo ();
 	void redo ();
 	bool save (std::string& err);
+	/* A sessão tem alterações não salvas? (Session::dirty do libardour —
+	 * setado por qualquer mudança de estado, limpo pelo save_state.) */
+	bool session_dirty () const;
 	void midi_panic ();
 
 	/* ---------------------------------------------------------------- MIXER */

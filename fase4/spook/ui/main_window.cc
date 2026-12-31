@@ -755,6 +755,25 @@ MainWindow::MainWindow ()
 	 * M=marcador, Ctrl+Z/Ctrl+Y, Ctrl+S. Só valem fora de campos de texto. */
 	signal_key_press_event ().connect (sigc::mem_fun (*this, &MainWindow::on_key_press), false);
 
+	/* Fechar com alterações não salvas pergunta antes (Salvar / Não salvar /
+	 * Cancelar). Sem isto, fechar a janela perdia o trabalho em silêncio —
+	 * não havia autosave nem aviso. Retornar true impede o fechamento. */
+	signal_delete_event ().connect ([this] (GdkEventAny*) -> bool {
+		if (!_engine->session_open () || !_daw->session_dirty ()) { return false; }
+		Gtk::MessageDialog d (*this, "Há alterações não salvas na sessão \"" + _engine->session_name () + "\".\n\nFechar sem salvar?", false, Gtk::MESSAGE_QUESTION, Gtk::BUTTONS_NONE, true);
+		d.set_title ("SPECTER — alterações não salvas");
+		d.add_button ("Cancelar", Gtk::RESPONSE_CANCEL);
+		d.add_button ("Não salvar", Gtk::RESPONSE_NO);
+		d.add_button ("Salvar", Gtk::RESPONSE_YES);
+		const int r = d.run ();
+		if (r == Gtk::RESPONSE_CANCEL) { return true; }
+		if (r == Gtk::RESPONSE_YES) {
+			std::string err;
+			if (!_daw->save (err)) { set_status (err, true); return true; }
+		}
+		return false;
+	});
+
 	/* backends (o Dummy entra por último; ver core/engine.cc) */
 	std::vector<std::string> bs = _engine->available_backends ();
 	for (size_t i = 0; i < bs.size (); ++i) { _backend_combo->append (bs[i]); }
@@ -847,7 +866,7 @@ MainWindow::update_engine_visuals ()
 
 	set_led (_led_engine, run ? "on" : "off", run ? "ENGINE" : "ENGINE");
 	set_led (_led_session, sess ? "on" : "off", "SESSION");
-	set_led (_led_mixer, _mixer && _mixer->is_open () ? "on" : "off", "MIXER");
+	set_led (_led_mixer, _mixer && _mixer->is_open () ? "on" : "off", "HW");
 
 	if (_head_sr) { _head_sr->set_text (sr); }
 	if (_tr_backend) { _tr_backend->set_text (be); }
@@ -972,7 +991,7 @@ MainWindow::build_header ()
 
 	_led_engine  = led ("ENGINE", "off");
 	_led_session = led ("SESSION", "off");
-	_led_mixer   = led ("MIXER", "off");
+	_led_mixer   = led ("HW", "off");   /* cartão de hardware aberto (não é o mixer da DAW) */
 	h->pack_start (*_led_engine, false, false, 0);
 	h->pack_start (*_led_session, false, false, 0);
 	h->pack_start (*_led_mixer, false, false, 0);
@@ -2518,7 +2537,13 @@ MainWindow::on_key_press (GdkEventKey* event)
 	case GDK_KEY_space:  on_transport_play (); return true;
 	case GDK_KEY_Home:   on_transport_start (); return true;
 	case GDK_KEY_End:    on_transport_end (); return true;
-	case GDK_KEY_Delete: on_marker_remove (); return true;
+	case GDK_KEY_Delete:
+		/* Delete age conforme a seleção: com um clip selecionado no Arranjo
+		 * apaga o CLIP; fora disso, o marcador no cursor (comportamento
+		 * anterior). Antes apagava o marcador mesmo com o clip em foco. */
+		if (_nb && _nb->get_current_page () == 1 && _arrange_selected_clip >= 0) { on_arranger_clip_delete (); }
+		else { on_marker_remove (); }
+		return true;
 	case GDK_KEY_r: case GDK_KEY_R: on_transport_rec (); return true;
 	case GDK_KEY_l: case GDK_KEY_L: on_loop (); return true;
 	case GDK_KEY_m: case GDK_KEY_M: on_marker_add (); return true;
@@ -4071,7 +4096,7 @@ MainWindow::debug_key_test ()
 		{ GDK_KEY_l,        0,                "L  (loop)" },
 		{ GDK_KEY_l,        0,                "L  (loop off)" },
 		{ GDK_KEY_m,        0,                "M  (marcador)" },
-		{ GDK_KEY_Delete,   0,                "Del (remove marcador)" },
+		{ GDK_KEY_Delete,   0,                "Del (remove clip selecionado ou marcador no cursor)" },
 		{ GDK_KEY_End,      0,                "End (fim)" },
 		{ GDK_KEY_Home,     0,                "Home (início)" },
 		{ GDK_KEY_z,        GDK_CONTROL_MASK, "Ctrl+Z (desfazer)" },
