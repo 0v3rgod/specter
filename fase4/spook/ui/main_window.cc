@@ -2378,6 +2378,14 @@ MainWindow::on_click ()
 	refresh_transport ();
 }
 
+
+void
+MainWindow::on_lyric ()
+{
+  // Lyric management using DAW core functions
+  // TODO: implement lyric input dialog + LRC export
+  (void) _daw;
+}
 void
 MainWindow::on_marker_add ()
 {

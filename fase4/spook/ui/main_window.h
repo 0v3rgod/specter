@@ -115,6 +115,7 @@ class MainWindow : public Gtk::Window {
 	void on_ffwd ();
 	void on_loop ();
 	void on_click ();
+void on_lyric ();
 	void on_marker_add ();
 	void on_marker_remove ();
 	void on_undo ();
