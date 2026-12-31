@@ -63,6 +63,7 @@ struct MarkerInfo {
  * estes objetos reais — nunca blocos decorativos. */
 struct ClipInfo {
 	int         route_idx = -1;
+	std::string  id;          /* PBD::ID da Region (string) — identidade estável, nunca índice */
 	std::string name;
 	bool        is_midi = false;
 	long long   start = 0;
@@ -72,7 +73,7 @@ struct ClipInfo {
 /* Uma nota do modelo MIDI real do Ardour. Tempo e duração são beats na fonte
  * MIDI do clip, que é exatamente o domínio usado pelo piano-roll. */
 struct MidiNoteInfo {
-	int                clip_idx = -1;
+	std::string        clip_id;
 	unsigned long long id = 0;
 	int                pitch = 60;
 	int                velocity = 100;
@@ -141,15 +142,15 @@ class Daw {
 	/* Cria uma região MIDI vazia numa trilha MIDI real. É a base para os
 	 * clips clicáveis/arrastáveis; áudio importado vem em etapa posterior. */
 	bool add_midi_clip (int route_idx, std::string const& name, int bars, std::string& err);
-	bool move_clip (int clip_idx, long long start, std::string& err);
-	bool resize_clip (int clip_idx, long long end, std::string& err);
+	bool move_clip (std::string const& clip_id, long long start, std::string& err);
+	bool resize_clip (std::string const& clip_id, long long end, std::string& err);
 	/* Arraste de clip como UM passo de undo: begin() zera o diff da playlist
 	 * no press; move/resize aplicam durante o gesto; end() empacota tudo
 	 * num comando reversível só (begin/commit + rdiff do libardour). */
-	bool clip_edit_begin (int clip_idx, std::string const& name, std::string& err);
+	bool clip_edit_begin (std::string const& clip_id, std::string const& name, std::string& err);
 	bool clip_edit_end (std::string& err);
-	bool duplicate_clip (int clip_idx, std::string& err);
-	bool remove_clip (int clip_idx, std::string& err);
+	bool duplicate_clip (std::string const& clip_id, std::string& err);
+	bool remove_clip (std::string const& clip_id, std::string& err);
 	std::vector<ClipInfo> clips () const;
 	/* Letras (item 19) */
 	std::vector<LyricInfo> lyrics () const;
@@ -157,19 +158,19 @@ class Daw {
 	bool export_lrc (std::string const& path, std::string& err);
 	/* Edição de notas passa pelo MidiModel/NoteDiffCommand do Ardour, entrando
 	 * no histórico da sessão (Ctrl+Z), em vez de escrever bytes MIDI na mão. */
-	std::vector<MidiNoteInfo> midi_notes (int clip_idx, std::string& err) const;
-	bool add_midi_note (int clip_idx, int pitch, double start_beats,
+	std::vector<MidiNoteInfo> midi_notes (std::string const& clip_id, std::string& err) const;
+	bool add_midi_note (std::string const& clip_id, int pitch, double start_beats,
 	                    double length_beats, int velocity, std::string& err);
-	bool move_midi_note (int clip_idx, unsigned long long id, double start_beats, std::string& err);
-	bool resize_midi_note (int clip_idx, unsigned long long id, double length_beats, std::string& err);
-	bool set_midi_note_velocity (int clip_idx, unsigned long long id, int velocity, std::string& err);
-	bool set_region_fade (int clip_idx, bool fade_in, bool fade_out, std::string& err);
-	bool remove_midi_note (int clip_idx, unsigned long long id, std::string& err);
+	bool move_midi_note (std::string const& clip_id, unsigned long long id, double start_beats, std::string& err);
+	bool resize_midi_note (std::string const& clip_id, unsigned long long id, double length_beats, std::string& err);
+	bool set_midi_note_velocity (std::string const& clip_id, unsigned long long id, int velocity, std::string& err);
+	bool set_region_fade (std::string const& clip_id, bool fade_in, bool fade_out, std::string& err);
+	bool remove_midi_note (std::string const& clip_id, unsigned long long id, std::string& err);
 	/* Importação segura: abre o arquivo como fonte externa e cria uma Region
 	 * real na Playlist. Não arma entrada nem inicia o motor de áudio. */
 	bool import_audio_clip (int route_idx, std::string const& path, std::string& err);
 	/* Picos para a mini-waveform do canvas; apenas leitura da AudioSource. */
-	std::vector<float> audio_waveform (int clip_idx, int columns, std::string& err) const;
+	std::vector<float> audio_waveform (std::string const& clip_id, int columns, std::string& err) const;
 	void remove_marker_at_playhead ();
 	void next_marker ();
 	void prev_marker ();
@@ -212,7 +213,7 @@ class Daw {
   private:
 	std::vector<ARDOUR::Route*> ordered_routes () const;
 	ARDOUR::Route* route_at (int idx) const;
-	bool find_clip (int idx, std::shared_ptr<ARDOUR::Playlist>& playlist,
+	bool find_clip_by_id (std::string const& id, std::shared_ptr<ARDOUR::Playlist>& playlist,
 	                std::shared_ptr<ARDOUR::Region>& region) const;
 
 	std::vector<LyricInfo> _lyrics;

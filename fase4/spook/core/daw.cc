@@ -424,22 +424,22 @@ Daw::add_midi_clip (int route_idx, std::string const& name, int bars, std::strin
 }
 
 bool
-Daw::find_clip (int wanted, std::shared_ptr<Playlist>& playlist, std::shared_ptr<Region>& region) const
+Daw::find_clip_by_id (std::string const& wanted, std::shared_ptr<Playlist>& playlist, std::shared_ptr<Region>& region) const
 {
-	if (wanted < 0) { return false; }
-	int n = 0;
+	/* Identidade estável: resolve pelo PBD::ID da Region, nunca pela
+	 * posição na lista — a ordem da playlist muda quando um clip é
+	 * arrastado para além de outro, e o índice passaria a apontar para
+	 * o clip errado no meio do gesto. */
+	if (wanted.empty ()) { return false; }
+	const PBD::ID wid (wanted);
 	const std::vector<Route*> rs = ordered_routes ();
 	for (size_t i = 0; i < rs.size (); ++i) {
 		Track* track = dynamic_cast<Track*> (rs[i]);
 		if (!track) { continue; }
 		std::shared_ptr<Playlist> pl = track->playlist ();
 		if (!pl) { continue; }
-		bool found = false;
-		pl->foreach_region ([&] (std::shared_ptr<Region> r) {
-			if (found || !r) { return; }
-			if (n++ == wanted) { playlist = pl; region = r; found = true; }
-		});
-		if (found) { return true; }
+		std::shared_ptr<Region> r = pl->region_by_id (wid);
+		if (r) { playlist = pl; region = r; return true; }
 	}
 	return false;
 }
@@ -482,12 +482,12 @@ Daw::import_audio_clip (int route_idx, std::string const& path, std::string& err
 }
 
 std::vector<float>
-Daw::audio_waveform (int clip_idx, int columns, std::string& err) const
+Daw::audio_waveform (std::string const& clip_id, int columns, std::string& err) const
 {
 	std::vector<float> peaks;
 	if (columns < 1) { return peaks; }
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return peaks; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return peaks; }
 	std::shared_ptr<AudioRegion> audio = std::dynamic_pointer_cast<AudioRegion> (region);
 	if (!audio || !audio->audio_source ()) { err = "o clip selecionado não é áudio"; return peaks; }
 	const samplecnt_t total = audio->length_samples ();
@@ -509,20 +509,20 @@ Daw::audio_waveform (int clip_idx, int columns, std::string& err) const
  * motion do arraste. O gesto inteiro vira um passo de undo via
  * clip_edit_begin()/clip_edit_end() (press/release na UI). */
 bool
-Daw::move_clip (int idx, long long start, std::string& err)
+Daw::move_clip (std::string const& clip_id, long long start, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
-	if (!find_clip (idx, pl, r)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, r)) { err = "clip inexistente"; return false; }
 	if (start < 0) { start = 0; }
 	r->set_position (timepos_t ((samplepos_t) start));
 	return true;
 }
 
 bool
-Daw::resize_clip (int idx, long long end, std::string& err)
+Daw::resize_clip (std::string const& clip_id, long long end, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
-	if (!find_clip (idx, pl, r)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, r)) { err = "clip inexistente"; return false; }
 	const long long begin = (long long) r->position_sample ();
 	if (end <= begin) { err = "o clip precisa ter duração positiva"; return false; }
 	r->set_length (timecnt_t ((samplecnt_t) (end - begin)));
@@ -530,10 +530,10 @@ Daw::resize_clip (int idx, long long end, std::string& err)
 }
 
 bool
-Daw::clip_edit_begin (int idx, std::string const& name, std::string& err)
+Daw::clip_edit_begin (std::string const& clip_id, std::string const& name, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
-	if (!find_clip (idx, pl, r)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, r)) { err = "clip inexistente"; return false; }
 	_edit_playlist = pl;
 	_edit_name = name.empty () ? "SPOOK: editar clip" : name;
 	pl->clear_changes ();
@@ -555,10 +555,10 @@ Daw::clip_edit_end (std::string& err)
 }
 
 bool
-Daw::duplicate_clip (int idx, std::string& err)
+Daw::duplicate_clip (std::string const& clip_id, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
-	if (!find_clip (idx, pl, r)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, r)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<Region> copy = RegionFactory::create (r, true);
 	if (!copy) { err = "não foi possível duplicar o clip"; return false; }
 	const samplepos_t to = r->position_sample () + r->length_samples ();
@@ -572,10 +572,10 @@ Daw::duplicate_clip (int idx, std::string& err)
 }
 
 bool
-Daw::remove_clip (int idx, std::string& err)
+Daw::remove_clip (std::string const& clip_id, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> r;
-	if (!find_clip (idx, pl, r)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, r)) { err = "clip inexistente"; return false; }
 	pl->clear_changes ();
 	pl->clear_owned_changes ();
 	pl->remove_region (r);
@@ -599,6 +599,7 @@ Daw::clips () const
 			if (!region) { return; }
 			ClipInfo c;
 			c.route_idx = (int) i;
+			c.id = region->id ().to_s ();
 			c.name = region->name ();
 			c.is_midi = region->data_type () == DataType::MIDI;
 			c.start = (long long) region->position_sample ();
@@ -647,11 +648,11 @@ Daw::export_lrc (std::string const& path, std::string& err)
 }
 
 std::vector<MidiNoteInfo>
-Daw::midi_notes (int clip_idx, std::string& err) const
+Daw::midi_notes (std::string const& clip_id, std::string& err) const
 {
 	std::vector<MidiNoteInfo> out;
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return out; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return out; }
 	std::shared_ptr<MidiRegion> midi = std::dynamic_pointer_cast<MidiRegion> (region);
 	if (!midi) { err = "o clip selecionado não é MIDI"; return out; }
 	std::shared_ptr<const MidiModel> model = midi->model ();
@@ -660,7 +661,7 @@ Daw::midi_notes (int clip_idx, std::string& err) const
 	for (MidiModel::Notes::const_iterator it = model->notes ().begin (); it != model->notes ().end (); ++it) {
 		if (!*it) { continue; }
 		MidiNoteInfo n;
-		n.clip_idx = clip_idx;
+		n.clip_id = clip_id;
 		n.id = (unsigned long long) (*it)->id ();
 		n.pitch = (*it)->note ();
 		n.velocity = (*it)->velocity ();
@@ -672,10 +673,10 @@ Daw::midi_notes (int clip_idx, std::string& err) const
 }
 
 bool
-Daw::add_midi_note (int clip_idx, int pitch, double start_beats, double length_beats, int velocity, std::string& err)
+Daw::add_midi_note (std::string const& clip_id, int pitch, double start_beats, double length_beats, int velocity, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<MidiRegion> midi = std::dynamic_pointer_cast<MidiRegion> (region);
 	if (!midi) { err = "o clip selecionado não é MIDI"; return false; }
 	if (pitch < 0 || pitch > 127) { err = "nota MIDI deve estar entre 0 e 127"; return false; }
@@ -695,10 +696,10 @@ Daw::add_midi_note (int clip_idx, int pitch, double start_beats, double length_b
 }
 
 bool
-Daw::move_midi_note (int clip_idx, unsigned long long id, double start_beats, std::string& err)
+Daw::move_midi_note (std::string const& clip_id, unsigned long long id, double start_beats, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<MidiRegion> midi = std::dynamic_pointer_cast<MidiRegion> (region);
 	if (!midi) { err = "o clip selecionado não é MIDI"; return false; }
 	if (start_beats < 0.0) { err = "posição da nota inválida"; return false; }
@@ -713,10 +714,10 @@ Daw::move_midi_note (int clip_idx, unsigned long long id, double start_beats, st
 }
 
 bool
-Daw::resize_midi_note (int clip_idx, unsigned long long id, double length_beats, std::string& err)
+Daw::resize_midi_note (std::string const& clip_id, unsigned long long id, double length_beats, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<MidiRegion> midi = std::dynamic_pointer_cast<MidiRegion> (region);
 	if (!midi) { err = "o clip selecionado não é MIDI"; return false; }
 	if (length_beats <= 0.0) { err = "a nota precisa ter duração positiva"; return false; }
@@ -731,10 +732,10 @@ Daw::resize_midi_note (int clip_idx, unsigned long long id, double length_beats,
 }
 
 bool
-Daw::set_midi_note_velocity (int clip_idx, unsigned long long id, int velocity, std::string& err)
+Daw::set_midi_note_velocity (std::string const& clip_id, unsigned long long id, int velocity, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<MidiRegion> midi = std::dynamic_pointer_cast<MidiRegion> (region);
 	if (!midi) { err = "o clip selecionado não é MIDI"; return false; }
 	velocity = std::max (1, std::min (127, velocity));
@@ -749,10 +750,10 @@ Daw::set_midi_note_velocity (int clip_idx, unsigned long long id, int velocity, 
 }
 
 bool
-Daw::set_region_fade (int clip_idx, bool fade_in, bool fade_out, std::string& err)
+Daw::set_region_fade (std::string const& clip_id, bool fade_in, bool fade_out, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<AudioRegion> audio = std::dynamic_pointer_cast<AudioRegion> (region);
 	if (!audio) { err = "o clip selecionado não suporta fade (so audio)"; return false; }
 	pl->clear_changes ();
@@ -766,10 +767,10 @@ Daw::set_region_fade (int clip_idx, bool fade_in, bool fade_out, std::string& er
 }
 
 bool
-Daw::remove_midi_note (int clip_idx, unsigned long long id, std::string& err)
+Daw::remove_midi_note (std::string const& clip_id, unsigned long long id, std::string& err)
 {
 	std::shared_ptr<Playlist> pl; std::shared_ptr<Region> region;
-	if (!find_clip (clip_idx, pl, region)) { err = "clip inexistente"; return false; }
+	if (!find_clip_by_id (clip_id, pl, region)) { err = "clip inexistente"; return false; }
 	std::shared_ptr<MidiRegion> midi = std::dynamic_pointer_cast<MidiRegion> (region);
 	if (!midi) { err = "o clip selecionado não é MIDI"; return false; }
 	std::shared_ptr<MidiModel> model = midi->model ();

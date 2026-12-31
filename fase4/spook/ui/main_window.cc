@@ -1854,7 +1854,7 @@ MainWindow::build_arrange_tab ()
 			if (end <= left || x >= w) { continue; }
 			const unsigned int c = ss[(size_t) clips[i].route_idx].color ? ss[(size_t) clips[i].route_idx].color : 0x34e1e1ffu;
 			const double bx = std::max (left, x), bw = std::max (4.0, std::min (w, end) - bx), bh = lane_h - 14;
-			const bool selected = (int) i == _arrange_selected_clip;
+			const bool selected = !_arrange_selected_id.empty () && clips[i].id == _arrange_selected_id;
 			cr->set_source_rgba (((c >> 24) & 255) / 255.0, ((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, selected ? 0.62 : 0.38);
 			cr->rectangle (bx, y, bw, bh); cr->fill ();
 			cr->set_source_rgba (((c >> 24) & 255) / 255.0, ((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, 0.95);
@@ -1865,7 +1865,7 @@ MainWindow::build_arrange_tab ()
 			if (!clips[i].is_midi) {
 				const int columns = std::max (1, (int) std::min (180.0, bw - 10.0));
 				std::string wave_err;
-				const std::vector<float> peaks = _daw->audio_waveform ((int) i, columns, wave_err);
+				const std::vector<float> peaks = _daw->audio_waveform (clips[i].id, columns, wave_err);
 				if (!peaks.empty ()) {
 					cr->set_source_rgba (0.90, 0.96, 1.0, 0.48); cr->set_line_width (1);
 					for (size_t col = 0; col < peaks.size (); ++col) {
@@ -1918,24 +1918,24 @@ MainWindow::build_arrange_tab ()
 			const double x = 150.0 + ((double) clips[i].start / samples_bar) * px_bar;
 			const double end = 150.0 + ((double) clips[i].end / samples_bar) * px_bar;
 			if (ev->y >= y && ev->y <= y + lane_h - 14 && ev->x >= x && ev->x <= end) {
-				_arrange_selected_clip = (int) i;
-				_arrange_drag_clip = (int) i;
+				_arrange_selected_id = clips[i].id;
+				_arrange_drag_id = clips[i].id;
 				_arrange_drag_resize = ev->x >= end - 10.0;
 				/* Início do gesto: a partir daqui, mover/redimensionar só
 				 * vira UM passo de undo (fechado no release). */
-				{ std::string edit_err; _daw->clip_edit_begin ((int) i, _arrange_drag_resize ? "SPOOK: redimensionar clip" : "SPOOK: mover clip", edit_err); }
+				{ std::string edit_err; _daw->clip_edit_begin (clips[i].id, _arrange_drag_resize ? "SPOOK: redimensionar clip" : "SPOOK: mover clip", edit_err); }
 				const long long at = (long long) std::llround (((ev->x - 150.0) / px_bar) * samples_bar);
 				_arrange_drag_offset = at - clips[i].start;
 				refresh_arrange (); return true;
 			}
 		}
-		_arrange_selected_clip = -1;
+		_arrange_selected_id.clear ();
 		_daw->locate ((long long) std::llround (((ev->x - 150.0) / px_bar) * samples_bar));
 		refresh_transport (); refresh_arrange ();
 		return true;
 	});
 	_arrange_canvas->signal_motion_notify_event ().connect ([this, arrange_geom] (GdkEventMotion* ev) -> bool {
-		if (_arrange_drag_clip < 0 || !_daw->attached ()) { return false; }
+		if (_arrange_drag_id.empty () || !_daw->attached ()) { return false; }
 		const Gtk::Allocation a = _arrange_canvas->get_allocation ();
 		const ArrangeGeom geom = arrange_geom ((double) a.get_width ());
 		const double samples_bar = geom.samples_bar;
@@ -1949,14 +1949,14 @@ MainWindow::build_arrange_tab ()
 		};
 		std::string err;
 		bool ok = false;
-		if (_arrange_drag_resize) { ok = _daw->resize_clip (_arrange_drag_clip, snap_bar (at), err); }
-		else { ok = _daw->move_clip (_arrange_drag_clip, snap_bar (at - _arrange_drag_offset), err); }
+		if (_arrange_drag_resize) { ok = _daw->resize_clip (_arrange_drag_id, snap_bar (at), err); }
+		else { ok = _daw->move_clip (_arrange_drag_id, snap_bar (at - _arrange_drag_offset), err); }
 		if (!ok && !err.empty ()) { set_status (err, true); }
 		refresh_arrange (); return true;
 	});
 	_arrange_canvas->signal_button_release_event ().connect ([this] (GdkEventButton*) -> bool {
-		if (_arrange_drag_clip >= 0) {
-			_arrange_drag_clip = -1; _arrange_drag_resize = false;
+		if (!_arrange_drag_id.empty ()) {
+			_arrange_drag_id.clear (); _arrange_drag_resize = false;
 			/* Fecha o gesto como um único passo de undo/redo. */
 			std::string edit_err;
 			if (!_daw->clip_edit_end (edit_err)) { set_status (edit_err, true); }
@@ -2014,28 +2014,28 @@ MainWindow::on_arranger_midi_clip ()
 void
 MainWindow::on_arranger_clip_duplicate ()
 {
-	if (!_daw->attached () || _arrange_selected_clip < 0) { set_status ("selecione um clip no Arranjo primeiro.", true); return; }
+	if (!_daw->attached () || _arrange_selected_id.empty ()) { set_status ("selecione um clip no Arranjo primeiro.", true); return; }
 	std::string err;
-	if (!_daw->duplicate_clip (_arrange_selected_clip, err)) { set_status (err, true); return; }
+	if (!_daw->duplicate_clip (_arrange_selected_id, err)) { set_status (err, true); return; }
 	refresh_arrange (); set_status ("clip duplicado à direita.");
 }
 
 void
 MainWindow::on_arranger_clip_delete ()
 {
-	if (!_daw->attached () || _arrange_selected_clip < 0) { set_status ("selecione um clip no Arranjo primeiro.", true); return; }
+	if (!_daw->attached () || _arrange_selected_id.empty ()) { set_status ("selecione um clip no Arranjo primeiro.", true); return; }
 	std::string err;
-	if (!_daw->remove_clip (_arrange_selected_clip, err)) { set_status (err, true); return; }
-	_arrange_selected_clip = -1;
+	if (!_daw->remove_clip (_arrange_selected_id, err)) { set_status (err, true); return; }
+	_arrange_selected_id.clear ();
 	refresh_arrange (); set_status ("clip apagado.");
 }
 
 void
 MainWindow::on_arranger_clip_fade_toggle ()
 {
-	if (!_daw->attached () || _arrange_selected_clip < 0) { set_status ("selecione um clip no Arranjo primeiro.", true); return; }
+	if (!_daw->attached () || _arrange_selected_id.empty ()) { set_status ("selecione um clip no Arranjo primeiro.", true); return; }
 	std::string err;
-	if (!_daw->set_region_fade (_arrange_selected_clip, true, false, err)) { set_status (err, true); return; }
+	if (!_daw->set_region_fade (_arrange_selected_id, true, false, err)) { set_status (err, true); return; }
 	refresh_arrange (); set_status ("fade in ativado no clip selecionado.");
 }
 
@@ -2069,13 +2069,13 @@ MainWindow::on_arranger_import_audio ()
 void
 MainWindow::on_piano_roll_open ()
 {
-	if (!_daw->attached () || _arrange_selected_clip < 0) {
+	if (!_daw->attached () || _arrange_selected_id.empty ()) {
 		set_status ("selecione um clip MIDI no Arranjo antes de abrir o Piano Roll.", true); return;
 	}
 	std::string err;
-	std::vector<MidiNoteInfo> check = _daw->midi_notes (_arrange_selected_clip, err);
+	std::vector<MidiNoteInfo> check = _daw->midi_notes (_arrange_selected_id, err);
 	if (!err.empty ()) { set_status (err, true); return; }
-	_piano_clip = _arrange_selected_clip;
+	_piano_clip_id = _arrange_selected_id;
 	_piano_selected_note = -1;
 	if (_piano_window) {
 		_piano_window->present ();
@@ -2121,11 +2121,11 @@ MainWindow::on_piano_roll_open ()
 	Gtk::Button* vel_dec = push ("VEL -", nullptr);
 	vel_dec->signal_clicked ().connect ([this] () {
 		std::string err;
-		std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip, err);
+		std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip_id, err);
 		if (_piano_selected_note >= 0 && _piano_selected_note < (int) notes.size ()) {
 			int nv = notes[_piano_selected_note].velocity - 1;
 			if (nv < 1) nv = 1;
-			if (!_daw->set_midi_note_velocity (_piano_clip, notes[_piano_selected_note].id, nv, err)) {
+			if (!_daw->set_midi_note_velocity (_piano_clip_id, notes[_piano_selected_note].id, nv, err)) {
 				set_status (err, true);
 			} else {
 				set_status ("velocidade da nota " + std::to_string (notes[_piano_selected_note].pitch) + " = " + std::to_string (nv));
@@ -2138,11 +2138,11 @@ MainWindow::on_piano_roll_open ()
 	Gtk::Button* vel_inc = push ("VEL +", nullptr);
 	vel_inc->signal_clicked ().connect ([this] () {
 		std::string err;
-		std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip, err);
+		std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip_id, err);
 		if (_piano_selected_note >= 0 && _piano_selected_note < (int) notes.size ()) {
 			int nv = notes[_piano_selected_note].velocity + 1;
 			if (nv > 127) nv = 127;
-			if (!_daw->set_midi_note_velocity (_piano_clip, notes[_piano_selected_note].id, nv, err)) {
+			if (!_daw->set_midi_note_velocity (_piano_clip_id, notes[_piano_selected_note].id, nv, err)) {
 				set_status (err, true);
 			} else {
 				set_status ("velocidade da nota " + std::to_string (notes[_piano_selected_note].pitch) + " = " + std::to_string (nv));
@@ -2181,7 +2181,7 @@ MainWindow::on_piano_roll_open ()
 			cr->set_source_rgba (0.25, 0.32, 0.43, b % 4 == 0 ? 0.85 : 0.38); cr->rectangle (x, 0, 1, h); cr->fill ();
 			if (b < 16) { cr->set_source_rgb (0.48, 0.56, 0.68); cr->set_font_size (10); cr->move_to (x + 4, 17); cr->show_text (std::to_string (b + 1)); }
 		}
-		std::string note_err; const std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip, note_err);
+		std::string note_err; const std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip_id, note_err);
 		for (size_t i = 0; i < notes.size (); ++i) {
 			if (notes[i].pitch < low || notes[i].pitch >= low + rows) { continue; }
 			const double x = left + notes[i].start_beats * beat_w;
@@ -2195,19 +2195,19 @@ MainWindow::on_piano_roll_open ()
 		return true;
 	});
 	_piano_canvas->signal_button_press_event ().connect ([this] (GdkEventButton* ev) -> bool {
-		if (!_daw->attached () || _piano_clip < 0 || ev->x < 66 || ev->y < 25) { return false; }
+		if (!_daw->attached () || _piano_clip_id.empty () || ev->x < 66 || ev->y < 25) { return false; }
 		const Gtk::Allocation a = _piano_canvas->get_allocation ();
 		const int low = 48, rows = 24; const double top = 25.0, left = 66.0;
 		const double row_h = std::max (12.0, ((double) a.get_height () - top) / rows), beat_w = std::max (15.0, ((double) a.get_width () - left) / 16.0);
 		const int pitch = low + rows - 1 - (int) ((ev->y - top) / row_h);
 		const double beat = std::max (0.0, std::floor ((ev->x - left) / beat_w));
-		std::string err; std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip, err);
+		std::string err; std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip_id, err);
 		int hit = -1;
 		for (size_t i = 0; i < notes.size (); ++i) {
 			if (notes[i].pitch == pitch && beat >= notes[i].start_beats && beat < notes[i].start_beats + notes[i].length_beats) { hit = (int) i; break; }
 		}
 		if (ev->button == 3 && hit >= 0) {
-			if (!_daw->remove_midi_note (_piano_clip, notes[(size_t) hit].id, err)) { set_status (err, true); }
+			if (!_daw->remove_midi_note (_piano_clip_id, notes[(size_t) hit].id, err)) { set_status (err, true); }
 			else { _piano_selected_note = -1; set_status ("nota MIDI apagada (Ctrl+Z restaura)."); }
 		} else if (hit >= 0) {
 			_piano_selected_note = hit;
@@ -2223,7 +2223,7 @@ MainWindow::on_piano_roll_open ()
 			if (_piano_quantize > 0.0 && _piano_quantize <= 1.0) {
 				qbeat = std::floor (beat / _piano_quantize) * _piano_quantize;
 			}
-			if (!_daw->add_midi_note (_piano_clip, pitch, qbeat, 1.0, _piano_velocity, err)) { set_status (err, true); }
+			if (!_daw->add_midi_note (_piano_clip_id, pitch, qbeat, 1.0, _piano_velocity, err)) { set_status (err, true); }
 			else {
 				_piano_selected_note = -1;
 				if (_piano_quantize > 0.0) {
@@ -2236,15 +2236,15 @@ MainWindow::on_piano_roll_open ()
 		_piano_canvas->queue_draw (); refresh_arrange (); return true;
 	});
 	_piano_canvas->signal_motion_notify_event ().connect ([this] (GdkEventMotion* ev) -> bool {
-		if (!_piano_dragging || !_daw->attached () || _piano_clip < 0 || !_piano_canvas) { return false; }
+		if (!_piano_dragging || !_daw->attached () || _piano_clip_id.empty () || !_piano_canvas) { return false; }
 		const Gtk::Allocation a = _piano_canvas->get_allocation (); const double left = 66.0;
 		const double beat_w = std::max (15.0, ((double) a.get_width () - left) / 16.0);
 		const double beat = std::max (0.0, std::floor ((ev->x - left) / beat_w));
-		std::string err; std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip, err);
+		std::string err; std::vector<MidiNoteInfo> notes = _daw->midi_notes (_piano_clip_id, err);
 		if (_piano_selected_note < 0 || _piano_selected_note >= (int) notes.size ()) { _piano_dragging = false; return false; }
 		bool ok = _piano_drag_resize
-			? _daw->resize_midi_note (_piano_clip, notes[(size_t) _piano_selected_note].id, beat - notes[(size_t) _piano_selected_note].start_beats, err)
-			: _daw->move_midi_note (_piano_clip, notes[(size_t) _piano_selected_note].id, beat - _piano_drag_delta, err);
+			? _daw->resize_midi_note (_piano_clip_id, notes[(size_t) _piano_selected_note].id, beat - notes[(size_t) _piano_selected_note].start_beats, err)
+			: _daw->move_midi_note (_piano_clip_id, notes[(size_t) _piano_selected_note].id, beat - _piano_drag_delta, err);
 		if (!ok && !err.empty ()) { set_status (err, true); }
 		_piano_canvas->queue_draw (); refresh_arrange (); return true;
 	});
@@ -2318,7 +2318,7 @@ MainWindow::refresh_arrange ()
 		if (ativo >= 0) { _arrange_audio_track->set_active (ativo); }
 		else if (n > 0) { _arrange_audio_track->set_active (0); }
 	}
-	if (_arrange_selected_clip >= (int) cs.size ()) { _arrange_selected_clip = -1; }
+	{ bool still = false; for (auto const& c : cs) { if (c.id == _arrange_selected_id) { still = true; break; } } if (!still) { _arrange_selected_id.clear (); } }
 	if (_arrange_state) {
 		const int visible_bars = _arrange_zoom ? (int) std::lround (_arrange_zoom->get_value ()) : 32;
 		_arrange_state->set_text (std::to_string ((long) ss.size ()) + " lanes · " + std::to_string ((long) cs.size ()) +
@@ -2550,7 +2550,7 @@ MainWindow::on_key_press (GdkEventKey* event)
 		/* Delete age conforme a seleção: com um clip selecionado no Arranjo
 		 * apaga o CLIP; fora disso, o marcador no cursor (comportamento
 		 * anterior). Antes apagava o marcador mesmo com o clip em foco. */
-		if (_nb && _nb->get_current_page () == 1 && _arrange_selected_clip >= 0) { on_arranger_clip_delete (); }
+		if (_nb && _nb->get_current_page () == 1 && !_arrange_selected_id.empty ()) { on_arranger_clip_delete (); }
 		else { on_marker_remove (); }
 		return true;
 	case GDK_KEY_r: case GDK_KEY_R: on_transport_rec (); return true;

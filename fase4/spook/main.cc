@@ -177,38 +177,39 @@ cmd_self_test ()
 		std::cerr << "  [FALHA] criar clip MIDI: " << err << "\n";
 		return 6;
 	}
-	if (!daw.duplicate_clip (0, err) || !daw.move_clip (0, 96000, err) || !daw.resize_clip (0, 192000, err)) {
+	const std::string clip0 = daw.clips ().empty () ? std::string () : daw.clips ()[0].id;
+	if (clip0.empty () || !daw.duplicate_clip (clip0, err) || !daw.move_clip (clip0, 96000, err) || !daw.resize_clip (clip0, 192000, err)) {
 		std::cerr << "  [FALHA] editar clip MIDI: " << err << "\n";
 		return 6;
 	}
-	if (!daw.remove_clip (1, err)) {
+	if (daw.clips ().size () < 2 || !daw.remove_clip (daw.clips ()[1].id, err)) {
 		std::cerr << "  [FALHA] apagar clip MIDI: " << err << "\n";
 		return 6;
 	}
-	if (!daw.add_midi_note (0, 60, 0.0, 1.0, 100, err) ||
-	    !daw.add_midi_note (0, 64, 1.0, 0.5, 96, err)) {
+	if (!daw.add_midi_note (clip0, 60, 0.0, 1.0, 100, err) ||
+	    !daw.add_midi_note (clip0, 64, 1.0, 0.5, 96, err)) {
 		std::cerr << "  [FALHA] criar notas MIDI: " << err << "\n";
 		return 6;
 	}
-	std::vector<spook::MidiNoteInfo> notas = daw.midi_notes (0, err);
+	std::vector<spook::MidiNoteInfo> notas = daw.midi_notes (clip0, err);
 	if (!err.empty () || notas.size () != 2 ||
-	    !daw.set_midi_note_velocity (0, notas[0].id, 42, err) ||
-	    !daw.set_midi_note_velocity (0, notas[1].id, 127, err)) {
+	    !daw.set_midi_note_velocity (clip0, notas[0].id, 42, err) ||
+	    !daw.set_midi_note_velocity (clip0, notas[1].id, 127, err)) {
 		std::cerr << "  [FALHA] set_midi_note_velocity: " << err << "\n";
 		return 6;
 	}
-	std::vector<spook::MidiNoteInfo> notas_v = daw.midi_notes (0, err);
+	std::vector<spook::MidiNoteInfo> notas_v = daw.midi_notes (clip0, err);
 	if (!err.empty () || notas_v.size () != 2 || notas_v[0].velocity != 42 || notas_v[1].velocity != 127) {
 		std::cerr << "  [FALHA] set_midi_note_velocity valores: " << err << "\n";
 		return 6;
 	}
-	if (!daw.move_midi_note (0, notas[0].id, 0.5, err) ||
-	    !daw.resize_midi_note (0, notas[0].id, 1.5, err) ||
-	    !daw.remove_midi_note (0, notas[0].id, err) || daw.midi_notes (0, err).size () != 1) {
+	if (!daw.move_midi_note (clip0, notas[0].id, 0.5, err) ||
+	    !daw.resize_midi_note (clip0, notas[0].id, 1.5, err) ||
+	    !daw.remove_midi_note (clip0, notas[0].id, err) || daw.midi_notes (clip0, err).size () != 1) {
 		std::cerr << "  [FALHA] editar notas MIDI: " << err << "\n";
 		return 6;
 	}
-	std::cout << "  [ok] clip MIDI material/editável: " << daw.clips ().size () << " clip(s), " << daw.midi_notes (0, err).size () << " nota(s)\n";
+	std::cout << "  [ok] clip MIDI material/editável: " << daw.clips ().size () << " clip(s), " << daw.midi_notes (clip0, err).size () << " nota(s)\n";
 
 	/* Item 19: letras — adicionar faixa de texto e exportar .lrc */
 	if (!daw.add_lyric (4.0, "Refrão 1", err) || !daw.add_lyric (8.0, "Solo", err)) {
@@ -250,11 +251,11 @@ cmd_self_test ()
 		std::cerr << "  [FALHA] clip de áudio não entrou na Playlist\n";
 		return 6;
 	}
-	int audio_clip = -1;
+	std::string audio_clip;
 	const std::vector<spook::ClipInfo> all_clips = daw.clips ();
-	for (size_t i = 0; i < all_clips.size (); ++i) { if (!all_clips[i].is_midi) { audio_clip = (int) i; break; } }
+	for (size_t i = 0; i < all_clips.size (); ++i) { if (!all_clips[i].is_midi) { audio_clip = all_clips[i].id; break; } }
 	std::vector<float> wave = daw.audio_waveform (audio_clip, 24, err);
-	if (audio_clip < 0 || !err.empty () || wave.size () != 24) {
+	if (audio_clip.empty () || !err.empty () || wave.size () != 24) {
 		std::cerr << "  [FALHA] ler waveform da fonte de áudio: " << err << "\n";
 		return 6;
 	}

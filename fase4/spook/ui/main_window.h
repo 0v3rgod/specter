@@ -197,8 +197,8 @@ void on_lyric ();
 	Gtk::ComboBoxText* _arrange_midi_track = nullptr;
 	Gtk::ComboBoxText* _arrange_audio_track = nullptr;
 	Gtk::Scale* _arrange_zoom = nullptr;
-	int _arrange_selected_clip = -1; /* índice transitório em Daw::clips() */
-	int _arrange_drag_clip = -1;
+	std::string _arrange_selected_id; /* PBD::ID da Region selecionada — nunca índice transitório */
+	std::string _arrange_drag_id;
 	bool _arrange_drag_resize = false;
 	long long _arrange_drag_offset = 0;
 	long long _arrange_playhead = -1;
@@ -209,7 +209,7 @@ void on_lyric ();
 	Gtk::Window* _piano_window = nullptr;
 	Gtk::DrawingArea* _piano_canvas = nullptr;
 	Gtk::Label* _piano_state = nullptr;
-	int _piano_clip = -1;
+	std::string _piano_clip_id;
 	int _piano_selected_note = -1;
 	bool _piano_dragging = false;
 	bool _piano_drag_resize = false;
