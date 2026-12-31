@@ -434,9 +434,33 @@ bool
 Engine::remove_send (std::string const& route_name, unsigned send_idx, std::string& err)
 {
 	if (!_session) { err = "nenhuma sessao aberta"; return false; }
-	/* TODO: implementar remover send real */
-	err = "remover send nao implementado ainda";
-	return false;
+
+	std::shared_ptr<Route> r = _session->route_by_name (route_name);
+	if (!r) { err = "canal nao encontrado: " + route_name; return false; }
+
+	/* Remover o processador n-ésimo da cadeia da rota usando foreach_processor */
+	std::shared_ptr<Processor> target;
+	unsigned idx = 0;
+	r->foreach_processor ([&] (std::weak_ptr<Processor> wp) {
+		if (wp.expired ()) { ++idx; return; }
+		auto p = wp.lock ();
+		if (!p) { ++idx; return; }
+		if (idx == send_idx) { target = p; }
+		++idx;
+	});
+
+	if (!target) {
+		err = "indice de send invalido (max " + std::to_string (idx - 1) + ")";
+		return false;
+	}
+
+	if (r->remove_processor (target) != 0) {
+		err = "motor recusou a remover o processador";
+		return false;
+	}
+
+	_session->set_dirty ();
+	return true;
 }
 
 bool
