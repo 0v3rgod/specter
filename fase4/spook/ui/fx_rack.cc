@@ -5,6 +5,7 @@
 
 #include "core/fx.h"
 #include "core/plugins.h"
+#include "ui/eq_view.h"
 
 namespace spook {
 namespace {
@@ -195,13 +196,13 @@ class FxRack : public Gtk::Dialog {
 				add_slider (p, n);
 			}
 		}
-
   /* Item 4: equalizador grafico Cairo - mostrar se plugin parecer EQ */
-  EqView* eq_view = nullptr;
-  std::vector<EqBand> eq_bands;
+  spook::EqView* eq_view = nullptr;
+  std::vector<spook::EqBand> eq_bands;
   bool is_eq = false;
   for (fx::Param const& p : fx::params (_s, _route, n)) {
-    std::string lbl = p.label.lowercase ();
+    std::string lbl = p.label;
+    std::transform(lbl.begin(), lbl.end(), lbl.begin(), ::tolower);
     if (lbl.find ("eq") != std::string::npos || lbl.find ("frequency") != std::string::npos ||
         lbl.find ("gain") != std::string::npos || lbl.find ("q") != std::string::npos) {
       is_eq = true;
@@ -212,8 +213,9 @@ class FxRack : public Gtk::Dialog {
     int band_idx = 0;
     for (fx::Param const& p : fx::params (_s, _route, n)) {
       if (band_idx >= 3) break;
-      std::string lbl = p.label.lowercase ();
-      EqBand b;
+      std::string lbl = p.label;
+      std::transform(lbl.begin(), lbl.end(), lbl.begin(), ::tolower);
+      spook::EqBand b;
       b.label = p.label;
       b.enabled = true;
       if (lbl.find ("frequency") != std::string::npos || lbl.find ("freq") != std::string::npos) {
@@ -234,10 +236,12 @@ class FxRack : public Gtk::Dialog {
       band_idx++;
     }
     if (!eq_bands.empty ()) {
-      EqView* eq_view = new EqView ();
+      eq_view = new spook::EqView ();
       eq_view->set_bands (eq_bands);
       _controls.pack_start (*eq_view, false, false, 6);
-    }		_controls.show_all ();
+    }
+  }
+		_controls.show_all ();
 	}
 
 	/* Frequências usam escala logarítmica: o slider vai de 0 a 1. */
