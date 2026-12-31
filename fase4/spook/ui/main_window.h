@@ -341,6 +341,7 @@ void on_lyric ();
 
 	bool _tick_busy = false;
 	long long _lcd_pos = -2;       /* última posição mostrada no LCD */
+	long long _last_autosave_us = 0; /* g_get_monotonic_time() do último autosave */
 	sigc::connection _tick;
 	/* O GTK emite "switch-page" ao DISPOR o notebook (teardown). Como os
 	 * membros _engine/_daw morrem antes do ~Gtk::Widget, deixar esse sinal

@@ -4074,6 +4074,22 @@ MainWindow::on_tick ()
 		if (_nb && _nb->get_current_page () == 1) { refresh_arrange (); }
 	}
 
+	/* Autosave: salva o estado quando a sessão está sujeita a dirty e o
+	 * intervalo configurado já passou. Roda no tick da UI (thread única),
+	 * evitando o save_state de outra thread (que travava o motor). */
+	{
+		const unsigned iv = _engine->autosave_interval ();
+		if (iv > 0 && _daw->attached ()) {
+			const long long agora = g_get_monotonic_time ();
+			if (agora - _last_autosave_us >= (long long) iv * 1000000LL) {
+				if (_daw->session_dirty ()) {
+					_engine->autosave_now ();
+				}
+				_last_autosave_us = agora;
+			}
+		}
+	}
+
 	update_engine_visuals ();
 
 	_tick_busy = false;
