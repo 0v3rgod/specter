@@ -242,7 +242,15 @@ void
 Engine::stop_engine ()
 {
 	if (!_initialised || !_engine) { return; }
-	if (_engine->session ()) { _engine->remove_session (); }
+	/* NAO remover a sessao do AudioEngine aqui. O stop() do libardour foi
+	 * desenhado para o ciclo parar/religar com a sessao aberta: ele chama
+	 * Session::engine_halted() (para o transporte, desarma a gravacao e
+	 * salva os dados capturados) mantendo o handle da sessao, e no proximo
+	 * start() emite Running, que reinicia a FSM da sessao e restaura as
+	 * conexoes de hardware. Remover a sessao antes do stop() quebrava
+	 * esse ciclo: a SPECTER continuava com _session "aberta", mas o motor
+	 * nunca mais a processava. Quem tira a sessao do motor e o
+	 * close_session() (o destrutor da Session tambem chama remove_session). */
 	if (_engine->running ()) { _engine->stop (); }
 	log_line ("[ENGINE] motor parado");
 }

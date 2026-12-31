@@ -3019,6 +3019,17 @@ MainWindow::on_session_open ()
 		return;
 	}
 	if (!_engine->open_session (_sess_dir->get_text (), _sess_name->get_text (), err)) {
+		/* open_session() FECHA a sessao atual antes de tentar a nova: se a
+		 * abertura falhar, a sessao antiga ja foi deletada e o Daw continua
+		 * apontando para ela (use-after-free no proximo acesso). Religar o
+		 * Daw ao estado real (nenhuma sessao) antes de voltar. */
+		sync_daw ();
+		refresh_routes ();
+		refresh_markers ();
+		refresh_mixer ();
+		refresh_transport ();
+		_sess_state->set_text ("nenhuma sessão aberta.");
+		update_engine_visuals ();
 		set_status (err, true);
 		return;
 	}
