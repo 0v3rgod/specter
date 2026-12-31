@@ -719,14 +719,29 @@ MainWindow::MainWindow ()
 	Gtk::Notebook* nb = Gtk::manage (new Gtk::Notebook);
 	cls (*nb, "spook-tabs");
 	_nb = nb;
-	nb->append_page (*build_mixer_tab (),    *label (" MIXER "));
-	nb->append_page (*build_arrange_tab (),  *label (" ARRANJO "));
-	nb->append_page (*build_session_tab (),  *label (" SESSÃO "));
-	nb->append_page (*build_actions_tab (),  *label (" AÇÕES "));
-	nb->append_page (*build_engine_tab (),   *label (" ENGINE "));
-	nb->append_page (*build_scarlett_tab (), *label (" SCARLETT "));
-	nb->append_page (*build_plugins_tab (),  *label (" PLUGINS "));
-	nb->append_page (*build_log_tab (),      *label (" LOG "));
+	/* Cada página rola na vertical DENTRO do notebook. Sem isto a altura
+	 * natural da página mais alta (Scarlett, ~850px) vira a altura mínima
+	 * da janela e empurra o rodapé de status para fora da tela — as
+	 * mensagens de erro ficavam invisíveis. propagate-natural-*=false é o
+	 * que impede o ScrolledWindow de repassar a altura/largura natural do
+	 * filho como tamanho mínimo (os scrollers internos das páginas —
+	 * tiras do mixer, canvas do Arranjo — continuam cuidando do resto). */
+	auto wrap_page = [] (Gtk::Widget* page) -> Gtk::Widget* {
+		Gtk::ScrolledWindow* sw = Gtk::manage (new Gtk::ScrolledWindow);
+		sw->set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+		sw->set_property ("propagate-natural-height", false);
+		sw->set_property ("propagate-natural-width", false);
+		sw->add (*page);
+		return sw;
+	};
+	nb->append_page (*wrap_page (build_mixer_tab ()),    *label (" MIXER "));
+	nb->append_page (*wrap_page (build_arrange_tab ()),  *label (" ARRANJO "));
+	nb->append_page (*wrap_page (build_session_tab ()),  *label (" SESSÃO "));
+	nb->append_page (*wrap_page (build_actions_tab ()),  *label (" AÇÕES "));
+	nb->append_page (*wrap_page (build_engine_tab ()),   *label (" ENGINE "));
+	nb->append_page (*wrap_page (build_scarlett_tab ()), *label (" SCARLETT "));
+	nb->append_page (*wrap_page (build_plugins_tab ()),  *label (" PLUGINS "));
+	nb->append_page (*wrap_page (build_log_tab ()),      *label (" LOG "));
 	root->pack_start (*nb, true, true, 0);
 
 	root->pack_start (*build_statusbar (), false, false, 0);
@@ -1732,6 +1747,9 @@ MainWindow::build_arrange_tab ()
 
 	_arrange_canvas = Gtk::manage (new Gtk::DrawingArea);
 	cls (*_arrange_canvas, "arrange-canvas");
+	/* O canvas recebe o foco ao abrir o Arranjo (ver on_switch_page):
+	 * sem isso o GTK foca o campo de nome da seção e Espaço/R/L/M viram texto. */
+	_arrange_canvas->set_can_focus (true);
 	_arrange_canvas->add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK);
 
 	/* Geometria ÚNICA do Arranjo (desenho, clique e arraste): px_bar deriva
@@ -2871,6 +2889,14 @@ MainWindow::on_switch_page (Gtk::Widget* page, guint page_num)
 		break;
 	case 1:                                   /* ARRANJO */
 		refresh_arrange ();
+		/* Foco no canvas, não no campo "Intro": senão Espaço, R, L e M
+		 * vão para o texto em vez de controlar o transporte. Idle porque
+		 * durante o switch-page a página ainda não está mapeada. */
+		if (_arrange_canvas) {
+			Glib::signal_idle ().connect_once ([this] () {
+				if (_arrange_canvas && _nb && _nb->get_current_page () == 1) { _arrange_canvas->grab_focus (); }
+			});
+		}
 		break;
 	case 2:                                   /* SESSÃO */
 		refresh_routes ();
