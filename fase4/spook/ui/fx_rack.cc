@@ -172,7 +172,7 @@ class FxRack : public Gtk::Dialog {
 		const unsigned n = _selected;
 		for (fx::Param const& p : fx::params (_s, _route, n)) {
 			const unsigned port = p.port;
-			Gtk::Label* l = Gtk::manage (new Gtk::Label (p.label, Gtk::ALIGN_START));
+			Gtk::Label* l = Gtk::manage (new Gtk::Label (p.label + (p.unit.empty () ? "" : " [" + p.unit + "]"), Gtk::ALIGN_START));
 			_controls.pack_start (*l, false, false, 0);
 			if (p.toggled) {
 				Gtk::CheckButton* c = Gtk::manage (new Gtk::CheckButton ("ativo"));
