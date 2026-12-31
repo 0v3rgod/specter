@@ -1733,32 +1733,47 @@ MainWindow::build_arrange_tab ()
 	_arrange_canvas = Gtk::manage (new Gtk::DrawingArea);
 	cls (*_arrange_canvas, "arrange-canvas");
 	_arrange_canvas->add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK);
-	_arrange_canvas->signal_draw ().connect ([this] (Cairo::RefPtr<Cairo::Context> const& cr) -> bool {
+
+	/* Geometria ÚNICA do Arranjo (desenho, clique e arraste): px_bar deriva
+	 * da largura REAL do canvas dividida por total_bars. Antes o desenho
+	 * usava total_bars e o clique/arraste usavam visible_bars — com a
+	 * sessão maior que a tela, o clique caía no compasso errado. */
+	struct ArrangeGeom { double samples_bar = 0; double px_bar = 0; int total_bars = 0; int visible_bars = 0; };
+	auto arrange_geom = [this] (double width) -> ArrangeGeom {
+		ArrangeGeom g;
+		const double sr = (_engine->session_open () && _engine->session_sample_rate () > 0) ? _engine->session_sample_rate () : 48000.0;
+		const double bpm = (_daw->attached () && _daw->bpm () > 1.0) ? _daw->bpm () : 120.0;
+		const int beats = _daw->attached () ? _daw->meter_beats () : 4;
+		g.samples_bar = sr * (60.0 / bpm) * beats;
+		g.visible_bars = _arrange_zoom ? (int) std::lround (_arrange_zoom->get_value ()) : 32;
+		long long session_end_samples = 0;
+		if (_daw->attached ()) {
+			for (auto const& m : _daw->markers ()) {
+				if (m.kind == "REGIÃO" && m.end > session_end_samples) { session_end_samples = m.end; }
+			}
+			for (auto const& c : _daw->clips ()) {
+				if (c.end > session_end_samples) { session_end_samples = c.end; }
+			}
+		}
+		if (session_end_samples == 0) { session_end_samples = (long long) (sr * 60.0 * 4.0); }
+		g.total_bars = std::max (g.visible_bars, (int) std::ceil ((double) session_end_samples / g.samples_bar));
+		g.px_bar = std::max (10.0, (width - 150.0) / g.total_bars);
+		return g;
+	};
+
+	_arrange_canvas->signal_draw ().connect ([this, arrange_geom] (Cairo::RefPtr<Cairo::Context> const& cr) -> bool {
 		const Gtk::Allocation a = _arrange_canvas->get_allocation ();
 		const double w = a.get_width (), h = a.get_height ();
 		cr->set_source_rgb (0.027, 0.035, 0.050); cr->paint ();
 		const double left = 150.0, ruler = 30.0;
-		const double sr = (_engine->session_open () && _engine->session_sample_rate () > 0) ? _engine->session_sample_rate () : 48000.0;
-		const double bpm = (_daw->attached () && _daw->bpm () > 1.0) ? _daw->bpm () : 120.0;
-		const int beats = _daw->attached () ? _daw->meter_beats () : 4;
-		const double samples_bar = sr * (60.0 / bpm) * beats;
-		const int visible_bars = _arrange_zoom ? (int) std::lround (_arrange_zoom->get_value ()) : 32;
+		const ArrangeGeom geom = arrange_geom (w);
+		const double samples_bar = geom.samples_bar;
+		const int visible_bars = geom.visible_bars;
+		const int total_bars = geom.total_bars;
+		const double px_bar = geom.px_bar;
 		const std::vector<RouteStrip> ss = _daw->attached () ? _daw->strips () : std::vector<RouteStrip> ();
 		const std::vector<MarkerInfo> ms = _daw->attached () ? _daw->markers () : std::vector<MarkerInfo> ();
-		const std::vector<ClipInfo> clips_all = _daw->attached () ? _daw->clips () : std::vector<ClipInfo> ();
 		const double lane_h = std::max (52.0, (h - ruler) / std::max (1, (int) ss.size ()));
-
-		/* calcula total de compassos da sessão (igual em refresh_arrange) */
-		long long session_end_samples = 0;
-		for (size_t i = 0; i < ms.size (); ++i) {
-			if (ms[i].kind == "REGIÃO" && ms[i].end > session_end_samples) { session_end_samples = ms[i].end; }
-		}
-		for (size_t i = 0; i < clips_all.size (); ++i) {
-			if (clips_all[i].end > session_end_samples) { session_end_samples = clips_all[i].end; }
-		}
-		if (session_end_samples == 0) { session_end_samples = (long long) (sr * 60.0 * 4.0); }
-		const int total_bars = std::max (visible_bars, (int) std::ceil ((double) session_end_samples / samples_bar));
-		const double px_bar = std::max (10.0, (w - left) / total_bars);
 
 		/* régua e grid de compassos - desenha TODOS os compassos */
 		cr->set_source_rgb (0.055, 0.071, 0.10); cr->rectangle (0, 0, w, ruler); cr->fill ();
@@ -1853,14 +1868,12 @@ MainWindow::build_arrange_tab ()
 		}
 		return true;
 	});
-	_arrange_canvas->signal_button_press_event ().connect ([this] (GdkEventButton* ev) -> bool {
+	_arrange_canvas->signal_button_press_event ().connect ([this, arrange_geom] (GdkEventButton* ev) -> bool {
 		if (!_daw->attached () || ev->x < 150.0) { return false; }
 		const Gtk::Allocation a = _arrange_canvas->get_allocation ();
-		const double sr = _engine->session_sample_rate () > 0 ? _engine->session_sample_rate () : 48000.0;
-		const double bpm = _daw->bpm () > 1.0 ? _daw->bpm () : 120.0;
-		const double samples_bar = sr * (60.0 / bpm) * _daw->meter_beats ();
-		const int visible_bars = _arrange_zoom ? (int) std::lround (_arrange_zoom->get_value ()) : 32;
-		const double px_bar = std::max (10.0, ((double) a.get_width () - 150.0) / visible_bars);
+		const ArrangeGeom geom = arrange_geom ((double) a.get_width ());
+		const double samples_bar = geom.samples_bar;
+		const double px_bar = geom.px_bar;
 		const double ruler = 30.0, lane_h = std::max (52.0, ((double) a.get_height () - ruler) / std::max (1, (int) _daw->strips ().size ()));
 		const std::vector<ClipInfo> clips = _daw->clips ();
 		for (size_t i = 0; i < clips.size (); ++i) {
@@ -1881,21 +1894,23 @@ MainWindow::build_arrange_tab ()
 		refresh_transport (); refresh_arrange ();
 		return true;
 	});
-	_arrange_canvas->signal_motion_notify_event ().connect ([this] (GdkEventMotion* ev) -> bool {
+	_arrange_canvas->signal_motion_notify_event ().connect ([this, arrange_geom] (GdkEventMotion* ev) -> bool {
 		if (_arrange_drag_clip < 0 || !_daw->attached ()) { return false; }
 		const Gtk::Allocation a = _arrange_canvas->get_allocation ();
-		const double sr = _engine->session_sample_rate () > 0 ? _engine->session_sample_rate () : 48000.0;
-		const double bpm = _daw->bpm () > 1.0 ? _daw->bpm () : 120.0;
-		const double samples_bar = sr * (60.0 / bpm) * _daw->meter_beats ();
-		const int vb = _arrange_zoom ? (int) std::lround (_arrange_zoom->get_value ()) : 32;
-		const double px_bar = std::max (10.0, ((double) a.get_width () - 150.0) / vb);
-		long long at = (long long) std::llround (((ev->x - 150.0) / px_bar) * samples_bar);
-		/* snap de um compasso, como o grid da DAW */
-		at = std::max (0LL, (long long) std::llround ((double) at / samples_bar) * (long long) std::llround (samples_bar));
+		const ArrangeGeom geom = arrange_geom ((double) a.get_width ());
+		const double samples_bar = geom.samples_bar;
+		const double px_bar = geom.px_bar;
+		const long long at = (long long) std::llround (((ev->x - 150.0) / px_bar) * samples_bar);
+		/* Snap de um compasso aplicado à POSIÇÃO DO CLIP, não à do mouse:
+		 * snapar o mouse e subtrair o offset depois deixava o clip fora do
+		 * compasso. No resize, o snap vai no novo fim do clip. */
+		auto snap_bar = [samples_bar] (long long v) {
+			return std::max (0LL, (long long) std::llround ((double) v / samples_bar) * (long long) std::llround (samples_bar));
+		};
 		std::string err;
 		bool ok = false;
-		if (_arrange_drag_resize) { ok = _daw->resize_clip (_arrange_drag_clip, at, err); }
-		else { ok = _daw->move_clip (_arrange_drag_clip, at - _arrange_drag_offset, err); }
+		if (_arrange_drag_resize) { ok = _daw->resize_clip (_arrange_drag_clip, snap_bar (at), err); }
+		else { ok = _daw->move_clip (_arrange_drag_clip, snap_bar (at - _arrange_drag_offset), err); }
 		if (!ok && !err.empty ()) { set_status (err, true); }
 		refresh_arrange (); return true;
 	});
