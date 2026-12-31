@@ -1600,8 +1600,20 @@ MainWindow::refresh_mixer ()
 		/* Usar a latência do route se disponível */
 		if (_engine && _engine->session_open ()) {
 			auto routes = _engine->route_names ();
+							total_latency_samples = 512; /* valor padrão/estimado */
 			if (!routes.empty ()) {
-				total_latency_samples = 512; /* valor padrão/estimado */
+				/* Tentar obter latência dos effects da master chain */
+				auto master_chain = fx::list (_engine->session (), "Master");
+				for (auto const& slot : master_chain) {
+					/* Cada effect na cadeia pode ter parâmetro de latência */
+					auto p = fx::params (_engine->session (), "Master", 0);
+					for (auto const& param : p) {
+						if (param.unit == "samples" || param.label.find ("latency") != std::string::npos) {
+							total_latency_samples = (int)param.value;
+							break;
+						}
+					}
+				}
 			}
 		}
 		long long ms = (long long) ((double) total_latency_samples * 1000.0 / sr);
