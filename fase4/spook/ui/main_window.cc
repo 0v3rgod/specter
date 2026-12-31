@@ -16,6 +16,8 @@
 #include "core/plugins.h"
 #include "core/gain_stage.h"
 #include "ui/fx_rack.h"
+#include "ui/spectrum.h"
+#include "ui/meter.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -2963,6 +2965,14 @@ MainWindow::build_session_tab ()
 	_marker_count = dim ("—");
 	cm->pack_start (*_marker_count, false, false, 0);
 	_marker_box = box (Gtk::ORIENTATION_VERTICAL, 0);
+
+	/* Analisador de FFT */
+	SpectrumView* spectrum_view = new SpectrumView ();
+
+
+	/* Medidor LUFS/True Peak/RMS */
+	MeterView* meter_view = new MeterView ();
+
 	cm->pack_start (*scrolled (*_marker_box), true, true, 0);
 	b->pack_start (*cm, true, true, 0);
 
