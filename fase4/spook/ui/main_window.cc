@@ -18,6 +18,7 @@
 #include "ui/fx_rack.h"
 #include "ui/spectrum.h"
 #include "ui/meter.h"
+#include "ui/file_selector.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -2974,6 +2975,9 @@ MainWindow::build_session_tab ()
 	MeterView* meter_view = new MeterView ();
 
 	cm->pack_start (*scrolled (*_marker_box), true, true, 0);
+	/* Seletor de arquivo IR/NAM */
+	FileSelector* file_selector = new FileSelector ("Selecionar IR/NAM", "import");
+	
 	b->pack_start (*cm, true, true, 0);
 
 	/* rotas como "channel strip" horizontal (nome + índice) */
