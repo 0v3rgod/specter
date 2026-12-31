@@ -49,6 +49,10 @@ struct RouteStrip {
 	double       pan_max   =  1.0;
 	float        peak[2]   = { -1000.0f, -1000.0f }; // dB
 	unsigned int nchan     = 2;
+	/* Entrada física da trilha (1ª porta de entrada conectada; vazio =
+	 * nenhuma) e escolha de monitoração: 0=Auto, 1=Input, 2=Disk. */
+	std::string  input_first;
+	int          monitor    = 0;
 };
 
 /* Um local da sessão: marcador (IsMark) ou região (IsRangeMarker). */
@@ -194,6 +198,19 @@ class Daw {
 	bool set_mute  (int idx, bool on, std::string& err);
 	bool set_solo  (int idx, bool on, std::string& err);
 	bool set_arm   (int idx, bool on, std::string& err);
+	/* Entradas físicas de áudio disponíveis no backend (ex.: capture_1/2 do
+	 * JACK/PipeWire ou as entradas da Scarlett via ALSA). */
+	std::vector<std::string> physical_audio_inputs () const;
+	/* Conecta as entradas da trilha às portas físicas a partir de
+	 * first_input (índice em physical_audio_inputs); -1 desconecta tudo. */
+	bool set_track_input (int idx, int first_input, std::string& err);
+	/* Monitoração da trilha: 0=Auto, 1=Input (só entrada), 2=Disk (só playback). */
+	bool set_track_monitoring (int idx, int choice, std::string& err);
+	/* Exporta o master (WAV na taxa da sessão, faixa inteira da sessão) de
+	 * forma síncrona via SimpleExport do libardour. folder/nome vazios usam
+	 * o export_path da sessão e o nome do snapshot. */
+	bool export_master_wav (std::string const& folder, std::string const& name,
+	                        std::string& out_path, std::string& err);
 	/* Renomeia a Route real: o core também renomeia as portas I/O e valida
 	 * colisões. Não é um apelido só da interface. */
 	bool rename_route (int idx, std::string const& name, std::string& err);

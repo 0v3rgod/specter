@@ -8,7 +8,9 @@
 #include <stdexcept>
 
 #include "ardour/ardour.h"
+#include "ardour/audio_port.h"
 #include "ardour/audio_track.h"
+#include "ardour/audioengine.h"
 #include "ardour/audiofilesource.h"
 #include "ardour/audioregion.h"
 #include "ardour/automation_control.h"
@@ -17,6 +19,7 @@
 #include "ardour/location.h"
 #include "ardour/meter.h"
 #include "ardour/midi_track.h"
+#include "ardour/monitor_control.h"
 #include "ardour/midi_source.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_model.h"
@@ -30,6 +33,7 @@
 #include "ardour/route.h"
 #include "ardour/session.h"
 #include "ardour/session_directory.h"
+#include "ardour/simple_export.h"
 #include "ardour/solo_control.h"
 #include "ardour/source_factory.h"
 #include "ardour/track.h"
@@ -986,6 +990,15 @@ Daw::strips () const
 		if (Track* t = dynamic_cast<Track*> (r)) {
 			if (t->rec_enable_control ()) { s.armed = t->rec_enable_control ()->get_value () > 0.5; }
 		}
+		if (r->monitoring_control ()) { s.monitor = (int) r->monitoring_control ()->monitoring_choice (); }
+		if (AudioTrack* at = dynamic_cast<AudioTrack*> (r)) {
+			std::shared_ptr<PortSet> ports = at->input ()->ports ();
+			if (ports && ports->count ().n_audio () > 0) {
+				std::shared_ptr<AudioPort> p0 = ports->nth_audio_port (0);
+				std::vector<std::string> conns;
+				if (p0 && p0->get_connections (conns) == 0 && !conns.empty ()) { s.input_first = conns[0]; }
+			}
+		}
 		if (r->peak_meter ()) {
 			s.nchan = std::max (1u, r->peak_meter ()->input_streams ().n_total ());
 			s.peak[0] = r->peak_meter ()->meter_level (0, MeterPeak);
@@ -1074,6 +1087,97 @@ Daw::set_arm (int idx, bool on, std::string& err)
 	Track* t = dynamic_cast<Track*> (r);
 	if (!t || !t->rec_enable_control ()) { err = "rota não é trilha (sem arm)"; return false; }
 	t->rec_enable_control ()->set_value (on ? 1.0 : 0.0, PBD::Controllable::NoGroup);
+	return true;
+}
+
+std::vector<std::string>
+Daw::physical_audio_inputs () const
+{
+	std::vector<std::string> out;
+	if (!_session) { return out; }
+	_session->engine ().get_physical_inputs (DataType::AUDIO, out);
+	return out;
+}
+
+bool
+Daw::set_track_input (int idx, int first_input, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessão aberta"; return false; }
+	Route* r = route_at (idx);
+	AudioTrack* at = dynamic_cast<AudioTrack*> (r);
+	if (!at) { err = "rota não é trilha de áudio (sem entrada física)"; return false; }
+
+	std::shared_ptr<IO> io = at->input ();
+	io->disconnect ();
+	if (first_input < 0) {
+		log_line ("[INPUT] " + r->name () + ": entrada desconectada");
+		return true;
+	}
+
+	const std::vector<std::string> phys = physical_audio_inputs ();
+	if (first_input >= (int) phys.size ()) {
+		err = "entrada física inexistente: " + std::to_string (first_input + 1);
+		return false;
+	}
+	std::shared_ptr<PortSet> ports = io->ports ();
+	const int n_audio = (int) ports->count ().n_audio ();
+	const int n_conn = std::min (n_audio, (int) phys.size () - first_input);
+	for (int ch = 0; ch < n_conn; ++ch) {
+		std::shared_ptr<AudioPort> p = ports->nth_audio_port ((size_t) ch);
+		if (p) { p->connect (phys[(size_t) (first_input + ch)]); }
+	}
+	log_line ("[INPUT] " + r->name () + " <- " + phys[(size_t) first_input] +
+	          " (" + std::to_string (n_conn) + " canal(is))");
+	return true;
+}
+
+bool
+Daw::set_track_monitoring (int idx, int choice, std::string& err)
+{
+	Route* r = route_at (idx);
+	if (!r) { err = "rota inexistente"; return false; }
+	if (!r->monitoring_control ()) { err = "rota sem controle de monitoração"; return false; }
+	if (choice < 0 || choice > 2) { err = "monitoração inválida (use 0=Auto, 1=Input, 2=Disk)"; return false; }
+	r->monitoring_control ()->set_value ((double) choice, PBD::Controllable::NoGroup);
+	return true;
+}
+
+bool
+Daw::export_master_wav (std::string const& folder, std::string const& name,
+                        std::string& out_path, std::string& err)
+{
+	if (!_session) { err = "nenhuma sessão aberta"; return false; }
+	if (!ensure_master_bus ()) { err = "sem bus master para exportar"; return false; }
+
+	long long end = 0;
+	for (auto const& c : clips ()) { if (c.end > end) { end = c.end; } }
+	for (auto const& m : markers ()) { if (m.kind == "REGIÃO" && m.end > end) { end = m.end; } }
+	if (end <= 0) { err = "sessão vazia: nada para exportar"; return false; }
+
+	const std::string out_folder = folder.empty () ? _session->session_directory ().export_path () : folder;
+	const std::string out_name = name.empty () ? _session->snap_name () : name;
+
+	/* SimpleExport do libardour, preset WAV na taxa da sessão. A exportação
+	 * é síncrona (freewheel + espera): a UI congela durante o processo —
+	 * exportações curtas são rápidas; progresso em background fica para
+	 * depois, via ExportStatus. */
+	SimpleExport ex;
+	ex.set_session (_session);
+	if (!ex.set_preset ("75969a1c-3133-4694-864b-a1fa50e43348" /* WAV @ session-rate */)) {
+		log_line ("[EXPORT] preset WAV @ session-rate não encontrado — usando o primeiro disponível");
+	}
+	ex.set_folder (out_folder);
+	ex.set_name (out_name);
+	ex.set_range (0, (samplepos_t) end);
+	if (!ex.check_outputs ()) { err = "exportação: master sem saída configurada"; return false; }
+	if (!ex.run_export ()) { err = "a exportação falhou ou foi interrompida (ver LOG)"; return false; }
+
+	out_path = out_folder + "/" + out_name + ".wav";
+	if (!std::ifstream (out_path).good ()) {
+		err = "a exportação terminou, mas o arquivo não apareceu em " + out_path;
+		return false;
+	}
+	log_line ("[EXPORT] master exportado: " + out_path);
 	return true;
 }
 

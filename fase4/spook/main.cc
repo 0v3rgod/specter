@@ -261,6 +261,36 @@ cmd_self_test ()
 	}
 	std::cout << "  [ok] clip de áudio importado como Region + waveform: " << daw.clips ().size () << " clip(s)\n";
 
+	/* Entrada por trilha + monitoração (Dummy pode não ter portas físicas) */
+	{
+		std::vector<std::string> phys = daw.physical_audio_inputs ();
+		if (!phys.empty () && !daw.set_track_input (0, 0, err)) {
+			std::cerr << "  [FALHA] set_track_input: " << err << "\n";
+			return 6;
+		}
+		if (!daw.set_track_monitoring (0, 1, err)) {
+			std::cerr << "  [FALHA] set_track_monitoring: " << err << "\n";
+			return 6;
+		}
+		std::cout << "  [ok] entrada/monitoração: " << phys.size () << " porta(s) física(s) no backend\n";
+	}
+
+	/* Export do master: WAV na taxa da sessão, conferindo o arquivo */
+	{
+		std::string exported;
+		if (!daw.export_master_wav ("", "selftest-master", exported, err)) {
+			std::cerr << "  [FALHA] exportar master WAV: " << err << "\n";
+			return 6;
+		}
+		FILE* ef = fopen (exported.c_str (), "rb");
+		if (!ef) { std::cerr << "  [FALHA] WAV exportado não abre: " << exported << "\n"; return 6; }
+		fseek (ef, 0, SEEK_END);
+		const long wav_bytes = ftell (ef);
+		fclose (ef);
+		if (wav_bytes <= 44) { std::cerr << "  [FALHA] WAV exportado vazio (" << wav_bytes << " bytes)\n"; return 6; }
+		std::cout << "  [ok] master exportado: " << exported << " (" << wav_bytes << " bytes)\n";
+	}
+
 	std::vector<std::string> routes = engine.route_names ();
 	std::cout << "  [ok] rotas na sessao: " << routes.size () << "\n";
 	for (size_t i = 0; i < routes.size (); ++i) { std::cout << "        - " << routes[i] << "\n"; }
