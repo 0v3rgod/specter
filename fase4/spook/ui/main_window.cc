@@ -1677,48 +1677,22 @@ MainWindow::refresh_mixer ()
 			if (ss[i].is_master) { ++mast; continue; }
 			if (ss[i].is_track)  { ++trk; } else { ++bus; }
 		}
-		_mixer_info->set_text (std::to_string (trk) + " trilhas · " + std::to_string (bus) + " buses · "
-		                       + std::to_string (mast) + " master");
-	}
-
-	/* Mostrar latência total da sessão */
-	if (_mixer_state) {
-		double sr = 48000.0;
-		if (_engine && _engine->session_open ()) {
-			sr = _engine->session_sample_rate ();
-		}
-		long long total_latency_samples = 0;
-		/* Somar latências dos processors inseridos na master */
-		std::vector<fx::Slot> master_chain = fx::list (_engine ? _engine->session () : nullptr, "Master");
-		for (auto const& s : master_chain) {
-			auto p = fx::params (_engine ? _engine->session () : nullptr, "Master", 0);
-			for (auto const& q : p) {
-				/* Aproximado: parâmetros de ganho tendem a ter latência */
+		std::string info = std::to_string (trk) + " trilhas · " + std::to_string (bus) + " buses · "
+		                 + std::to_string (mast) + " master";
+		/* Latência real da sessão: Route::signal_latency() do master (reflete
+		 * os processadores inseridos). Sem plugins = 0 amostras = 0 ms. */
+		if (_daw->attached ()) {
+			double sr = 48000.0;
+			if (_engine && _engine->session_open ()) {
+				sr = _engine->session_sample_rate ();
+			}
+			const long long lat_samples = _daw->master_latency_samples ();
+			if (lat_samples > 0) {
+				const long long ms = (long long) ((double) lat_samples * 1000.0 / sr);
+				info += " · " + std::to_string (ms) + " ms lat.";
 			}
 		}
-		/* Usar a latência do route se disponível */
-		if (_engine && _engine->session_open ()) {
-			auto routes = _engine->route_names ();
-							total_latency_samples = 512; /* valor padrão/estimado */
-			if (!routes.empty ()) {
-				/* Tentar obter latência dos effects da master chain */
-				auto master_chain = fx::list (_engine->session (), "Master");
-				for (auto const& slot : master_chain) {
-					/* Cada effect na cadeia pode ter parâmetro de latência */
-					auto p = fx::params (_engine->session (), "Master", 0);
-					for (auto const& param : p) {
-						if (param.unit == "samples" || param.label.find ("latency") != std::string::npos) {
-							total_latency_samples = (int)param.value;
-							break;
-						}
-					}
-				}
-			}
-		}
-		long long ms = (long long) ((double) total_latency_samples * 1000.0 / sr);
-		if (_mixer_state) {
-			_mixer_state->set_text ((ms > 0 ? std::to_string (ms) + " ms " : "") + _mixer_state->get_text ());
-		}
+		_mixer_info->set_text (info);
 	}
 
 	/* Gain staging do Scarlett: ler níveis (Level Meter) e sugerir ganho

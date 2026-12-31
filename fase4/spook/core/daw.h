@@ -191,6 +191,9 @@ class Daw {
 	/* ---------------------------------------------------------------- MIXER */
 	std::vector<RouteStrip> strips () const;
 	std::string master_name () const;
+	/* Latência real do master em amostras (Route::signal_latency do
+	 * libardour): reflete os processadores inseridos, não um chute. */
+	long long master_latency_samples () const;
 	/* cria o bus master se ainda não existir (o Ardour não o cria sozinho) */
 	bool ensure_master_bus ();
 	bool set_gain  (int idx, double db, std::string& err);

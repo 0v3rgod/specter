@@ -1017,6 +1017,15 @@ Daw::master_name () const
 	return m ? m->name () : std::string ();
 }
 
+long long
+Daw::master_latency_samples () const
+{
+	if (!_session) { return 0; }
+	std::shared_ptr<Route> m = _session->master_out ();
+	if (!m) { return 0; }
+	return (long long) m->signal_latency ();
+}
+
 /* O Ardour 9 NÃO cria o bus master ao criar a sessão: quem faz isso é o GUI
  * (Session::add_master_bus). Sem ele não há soma, não há canal master no mixer
  * e `master_out()` devolve nulo. Idempotente: se já existe, não faz nada. */

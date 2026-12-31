@@ -365,6 +365,16 @@ cmd_self_test ()
 	for (size_t i = 0; i < routes.size (); ++i) { std::cout << "        - " << routes[i] << "\n"; }
 	if (routes.empty ()) { std::cerr << "  [FALHA] nenhuma rota (o motor nao criou nada)\n"; return 6; }
 
+	/* Latência real do master (Route::signal_latency): sem plugins = 0. */
+	{
+		const long long lat = daw.master_latency_samples ();
+		if (lat < 0) {
+			std::cerr << "  [FALHA] latência do master negativa (" << lat << ")\n";
+			return 6;
+		}
+		std::cout << "  [ok] latência do master: " << lat << " amostra(s)\n";
+	}
+
 	/* --- Salvar e reabrir a sessão (persistência) ---
 	 * Salva o estado na sessão com um nome de snapshot fixo, fecha e
 	 * reabre usando o mesmo nome — os clips/rotas devem persistir. */
