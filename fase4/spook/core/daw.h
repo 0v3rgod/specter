@@ -211,6 +211,10 @@ class Daw {
 	 * o export_path da sessão e o nome do snapshot. */
 	bool export_master_wav (std::string const& folder, std::string const& name,
 	                        std::string& out_path, std::string& err);
+	/* Exporta o master com um preset específico (UUID do ExportPreset:
+	 * WAV/FLAC/MP3/Ogg...). preset_uuid vazio usa o WAV @ session-rate. */
+	bool export_master (std::string const& preset_uuid, std::string const& folder,
+	                    std::string const& name, std::string& out_path, std::string& err);
 	/* Renomeia a Route real: o core também renomeia as portas I/O e valida
 	 * colisões. Não é um apelido só da interface. */
 	bool rename_route (int idx, std::string const& name, std::string& err);

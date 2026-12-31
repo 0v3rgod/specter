@@ -1143,8 +1143,8 @@ Daw::set_track_monitoring (int idx, int choice, std::string& err)
 }
 
 bool
-Daw::export_master_wav (std::string const& folder, std::string const& name,
-                        std::string& out_path, std::string& err)
+Daw::export_master (std::string const& preset_uuid, std::string const& folder,
+                    std::string const& name, std::string& out_path, std::string& err)
 {
 	if (!_session) { err = "nenhuma sessão aberta"; return false; }
 	if (!ensure_master_bus ()) { err = "sem bus master para exportar"; return false; }
@@ -1157,14 +1157,19 @@ Daw::export_master_wav (std::string const& folder, std::string const& name,
 	const std::string out_folder = folder.empty () ? _session->session_directory ().export_path () : folder;
 	const std::string out_name = name.empty () ? _session->snap_name () : name;
 
-	/* SimpleExport do libardour, preset WAV na taxa da sessão. A exportação
-	 * é síncrona (freewheel + espera): a UI congela durante o processo —
-	 * exportações curtas são rápidas; progresso em background fica para
-	 * depois, via ExportStatus. */
+	const std::string pset = preset_uuid.empty () ? "75969a1c-3133-4694-864b-a1fa50e43348" : preset_uuid;
+	std::string ext = ".wav";
+	if (pset == "e379c6d0-9761-413a-86fd-91bf19655dbd") { ext = ".flac"; }     /* FLAC */
+	else if (pset == "568b42e6-4436-40d6-b2db-a26dd0029d0f") { ext = ".mp3"; } /* mp3 */
+	else if (pset == "a83019f9-858e-4b69-8cc2-8d0487003d14") { ext = ".ogg"; } /* Ogg/Vorbis */
+
+	/* SimpleExport do libardour. A exportação é síncrona (freewheel +
+	 * espera): a UI congela durante o processo — exportações curtas são
+	 * rápidas; progresso em background fica para depois, via ExportStatus. */
 	SimpleExport ex;
 	ex.set_session (_session);
-	if (!ex.set_preset ("75969a1c-3133-4694-864b-a1fa50e43348" /* WAV @ session-rate */)) {
-		log_line ("[EXPORT] preset WAV @ session-rate não encontrado — usando o primeiro disponível");
+	if (!ex.set_preset (pset)) {
+		log_line ("[EXPORT] preset " + pset + " não encontrado — usando o primeiro disponível");
 	}
 	ex.set_folder (out_folder);
 	ex.set_name (out_name);
@@ -1172,13 +1177,20 @@ Daw::export_master_wav (std::string const& folder, std::string const& name,
 	if (!ex.check_outputs ()) { err = "exportação: master sem saída configurada"; return false; }
 	if (!ex.run_export ()) { err = "a exportação falhou ou foi interrompida (ver LOG)"; return false; }
 
-	out_path = out_folder + "/" + out_name + ".wav";
+	out_path = out_folder + "/" + out_name + ext;
 	if (!std::ifstream (out_path).good ()) {
 		err = "a exportação terminou, mas o arquivo não apareceu em " + out_path;
 		return false;
 	}
 	log_line ("[EXPORT] master exportado: " + out_path);
 	return true;
+}
+
+bool
+Daw::export_master_wav (std::string const& folder, std::string const& name,
+                        std::string& out_path, std::string& err)
+{
+	return export_master ("", folder, name, out_path, err);
 }
 
 bool

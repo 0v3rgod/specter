@@ -246,6 +246,7 @@ void on_lyric ();
 	std::string _mixer_sig;        /* assinatura das rotas (reconstrói quando muda) */
 	Gtk::Label* _mixer_info = nullptr;
 	Gtk::Label* _mixer_state = nullptr;
+	Gtk::ComboBoxText* _export_fmt = nullptr; /* formato do export do master */
 	bool _mixer_updating = false;  /* true enquanto NÓS escrevemos nos widgets */
 	bool _bpm_guard = false;       /* true enquanto NÓS pomos o BPM no spin   */
 	/* true enquanto NÓS pomos `active` num toggle (LOOP/CLICK). Sem isto,

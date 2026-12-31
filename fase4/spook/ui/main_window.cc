@@ -1329,8 +1329,17 @@ MainWindow::build_mixer_tab ()
 	});
 	head->pack_start (*ab, false, false, 0);
 
-	Gtk::Button* bex = tool ("EXPORTAR WAV");
-	bex->set_tooltip_text ("exportar o mix do master (WAV na taxa da sessão, faixa inteira)");
+	_export_fmt = Gtk::manage (new Gtk::ComboBoxText);
+	_export_fmt->set_tooltip_text ("formato do arquivo exportado do master");
+	_export_fmt->append ("WAV @ session-rate");
+	_export_fmt->append ("FLAC");
+	_export_fmt->append ("MP3");
+	_export_fmt->append ("Ogg/Vorbis");
+	_export_fmt->set_active (0);
+	head->pack_start (*_export_fmt, false, false, 0);
+
+	Gtk::Button* bex = tool ("EXPORTAR");
+	bex->set_tooltip_text ("exportar o mix do master no formato escolhido (faixa inteira)");
 	bex->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_export_master));
 	head->pack_start (*bex, false, false, 0);
 
@@ -3344,17 +3353,32 @@ void
 MainWindow::on_export_master ()
 {
 	if (!_daw->attached ()) { set_status ("nenhuma sessão aberta.", true); return; }
-	set_status ("exportando o master (WAV)... a interface pode congelar por instantes.");
+	/* Mapa índice do combo -> UUID do ExportPreset do libardour */
+	static const char* presets[] = {
+		"75969a1c-3133-4694-864b-a1fa50e43348", /* WAV @ session-rate */
+		"e379c6d0-9761-413a-86fd-91bf19655dbd", /* FLAC */
+		"568b42e6-4436-40d6-b2db-a26dd0029d0f", /* mp3 */
+		"a83019f9-858e-4b69-8cc2-8d0487003d14", /* Ogg/Vorbis */
+	};
+	const int sel = _export_fmt ? _export_fmt->get_active_row_number () : 0;
+	const std::string pset = (sel >= 0 && sel < 4) ? presets[sel] : presets[0];
+	std::string fmt_name = "WAV";
+	if (_export_fmt) {
+		const Glib::ustring t = _export_fmt->get_active_text ();
+		if (!t.empty ()) { fmt_name = t; }
+	}
+
+	set_status ("exportando o master (" + fmt_name + ")... a interface pode congelar por instantes.");
 	while (Gtk::Main::events_pending ()) { Gtk::Main::iteration (); }
 	std::string path;
 	std::string err;
-	if (!_daw->export_master_wav ("", "", path, err)) {
+	if (!_daw->export_master (pset, "", "", path, err)) {
 		set_status ("exportação falhou: " + err, true);
 		return;
 	}
 	set_status ("master exportado: " + path);
 	Gtk::MessageDialog d (*this, "Master exportado", false, Gtk::MESSAGE_INFO, Gtk::BUTTONS_OK, true);
-	d.set_secondary_text ("WAV na taxa da sessão:\n" + path);
+	d.set_secondary_text (fmt_name + ":\n" + path);
 	d.run ();
 }
 
