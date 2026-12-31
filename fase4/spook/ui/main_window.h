@@ -99,6 +99,9 @@ class MainWindow : public Gtk::Window {
 	void on_route_duplicate (int idx);
 	void on_route_rename (int idx, Gtk::Entry* input);
 	void on_route_color (int idx, Gdk::RGBA const& color);
+	void on_track_input (int idx, Gtk::ComboBoxText* combo);
+	void on_track_monitor (int idx);
+	void on_export_master ();
 	void on_scarlett_scan ();
 	void on_scarlett_card_changed ();
 	void on_plugins_cache ();
@@ -233,6 +236,9 @@ void on_lyric ();
 		Gtk::ToggleButton* mute = nullptr;
 		Gtk::ToggleButton* solo = nullptr;
 		Gtk::ToggleButton* arm  = nullptr;
+		Gtk::ComboBoxText* input = nullptr; /* entrada física (áudio) */
+		Gtk::Button* mon = nullptr;         /* ciclo Auto/In/Disk */
+		int monitor = 0;
 		double touched = 0.0;      /* g_get_monotonic_time() do último toque */
 	};
 	Gtk::Box* _mixer_box = nullptr;

@@ -1329,6 +1329,11 @@ MainWindow::build_mixer_tab ()
 	});
 	head->pack_start (*ab, false, false, 0);
 
+	Gtk::Button* bex = tool ("EXPORTAR WAV");
+	bex->set_tooltip_text ("exportar o mix do master (WAV na taxa da sessão, faixa inteira)");
+	bex->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_export_master));
+	head->pack_start (*bex, false, false, 0);
+
 	Gtk::Label* sp = Gtk::manage (new Gtk::Label (""));
 	head->pack_start (*sp, true, true, 0);
 	b->pack_start (*head, false, false, 0);
@@ -1442,6 +1447,35 @@ MainWindow::refresh_mixer ()
 			});
 			strip->pack_start (*bfx, false, false, 0);
 
+			/* entrada física (só trilha de áudio) + monitoração */
+			Gtk::ComboBoxText* inp = nullptr;
+			Gtk::Button* mon = nullptr;
+			if (m.is_track && !m.is_midi) {
+				Gtk::Label* il = label ("ENTRADA", "spook-hint");
+				il->set_xalign (0.5f);
+				strip->pack_start (*il, false, false, 0);
+				inp = Gtk::manage (new Gtk::ComboBoxText);
+				inp->set_tooltip_text ("entrada física desta trilha (1ª porta; canais seguintes seguem em ordem)");
+				inp->append ("(sem entrada)");
+				const std::vector<std::string> phys = _daw->physical_audio_inputs ();
+				int active_in = 0;
+				for (size_t pi = 0; pi < phys.size (); ++pi) {
+					std::string shortn = phys[pi];
+					const size_t colon = shortn.rfind (':');
+					if (colon != std::string::npos && colon + 1 < shortn.size ()) { shortn = shortn.substr (colon + 1); }
+					inp->append (shortn);
+					if (!m.input_first.empty () && phys[pi] == m.input_first) { active_in = (int) pi + 1; }
+				}
+				inp->set_active (active_in);
+				strip->pack_start (*inp, false, false, 0);
+
+				static const char* mon_lbl[3] = { "MON AUTO", "MON IN", "MON DISK" };
+				const int mc = (m.monitor >= 0 && m.monitor <= 2) ? m.monitor : 0;
+				mon = Gtk::manage (new Gtk::Button (mon_lbl[mc]));
+				mon->set_tooltip_text ("monitoração: Auto (entrada quando armada) / In (só entrada) / Disk (só playback)");
+				strip->pack_start (*mon, false, false, 0);
+			}
+
 			/* pan */
 			Gtk::Scale* pan = Gtk::manage (new Gtk::Scale (
 			    Gtk::Adjustment::create (m.pan, m.pan_min, m.pan_max, 0.05, 0.25, 0.0), Gtk::ORIENTATION_HORIZONTAL));
@@ -1508,6 +1542,7 @@ MainWindow::refresh_mixer ()
 			u.pan_lo = m.pan_min; u.pan_hi = m.pan_max;
 			u.meter[0] = ml; u.meter[1] = mr;
 			u.mute = bm; u.solo = bs; u.arm = ba;
+			u.input = inp; u.mon = mon; u.monitor = m.monitor;
 			_strip_ui.push_back (u);
 			const int k = (int) _strip_ui.size () - 1;
 
@@ -1518,6 +1553,21 @@ MainWindow::refresh_mixer ()
 				nm->signal_focus_out_event ().connect ([this, k, nm] (GdkEventFocus*) {
 					on_route_rename (_strip_ui[k].idx, nm);
 					return false;
+				});
+			}
+
+			if (inp) {
+				inp->signal_changed ().connect ([this, k, inp] () {
+					if (_mixer_updating) { return; }
+					_strip_ui[k].touched = (double) g_get_monotonic_time ();
+					on_track_input (_strip_ui[k].idx, inp);
+				});
+			}
+			if (mon) {
+				mon->signal_clicked ().connect ([this, k] () {
+					if (_mixer_updating) { return; }
+					_strip_ui[k].touched = (double) g_get_monotonic_time ();
+					on_track_monitor (_strip_ui[k].idx);
 				});
 			}
 
@@ -1595,6 +1645,12 @@ MainWindow::refresh_mixer ()
 			if (s.mute  && s.mute->get_active () != m.muted)  { s.mute->set_active (m.muted); }
 			if (s.solo  && s.solo->get_active () != m.soloed) { s.solo->set_active (m.soloed); }
 			if (s.arm   && s.arm->get_active () != m.armed)   { s.arm->set_active (m.armed); }
+			if (s.mon && s.monitor != m.monitor) {
+				s.monitor = m.monitor;
+				static const char* mon_lbl[3] = { "MON AUTO", "MON IN", "MON DISK" };
+				const int mc = (m.monitor >= 0 && m.monitor <= 2) ? m.monitor : 0;
+				s.mon->set_label (mon_lbl[mc]);
+			}
 			_mixer_updating = false;
 		}
 
@@ -3250,6 +3306,56 @@ MainWindow::on_track_remove ()
 	refresh_mixer ();
 	refresh_transport ();
 	set_status ("rota removida: " + nm);
+}
+
+void
+MainWindow::on_track_input (int idx, Gtk::ComboBoxText* combo)
+{
+	if (!_daw->attached () || !combo) { return; }
+	const int active = combo->get_active_row_number (); /* 0 = (sem entrada) */
+	std::string err;
+	if (!_daw->set_track_input (idx, active - 1, err)) {
+		set_status ("entrada: " + err, true);
+		return;
+	}
+	set_status (active <= 0 ? "entrada desconectada." : ("entrada definida: " + std::string (combo->get_active_text ())));
+	refresh_mixer ();
+}
+
+void
+MainWindow::on_track_monitor (int idx)
+{
+	if (!_daw->attached ()) { return; }
+	const std::vector<RouteStrip> ss = _daw->strips ();
+	int cur = 0;
+	if (idx >= 0 && (size_t) idx < ss.size ()) { cur = ss[(size_t) idx].monitor; }
+	const int next = (cur + 1) % 3;
+	std::string err;
+	if (!_daw->set_track_monitoring (idx, next, err)) {
+		set_status ("monitoração: " + err, true);
+		return;
+	}
+	static const char* names[3] = { "Auto (entrada quando armada)", "só entrada (In)", "só playback (Disk)" };
+	set_status (std::string ("monitoração: ") + names[next]);
+	refresh_mixer ();
+}
+
+void
+MainWindow::on_export_master ()
+{
+	if (!_daw->attached ()) { set_status ("nenhuma sessão aberta.", true); return; }
+	set_status ("exportando o master (WAV)... a interface pode congelar por instantes.");
+	while (Gtk::Main::events_pending ()) { Gtk::Main::iteration (); }
+	std::string path;
+	std::string err;
+	if (!_daw->export_master_wav ("", "", path, err)) {
+		set_status ("exportação falhou: " + err, true);
+		return;
+	}
+	set_status ("master exportado: " + path);
+	Gtk::MessageDialog d (*this, "Master exportado", false, Gtk::MESSAGE_INFO, Gtk::BUTTONS_OK, true);
+	d.set_secondary_text ("WAV na taxa da sessão:\n" + path);
+	d.run ();
 }
 
 void
