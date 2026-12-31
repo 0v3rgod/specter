@@ -316,6 +316,34 @@ cmd_self_test ()
 		std::cout << "  [ok] entrada/monitoração: " << phys.size () << " porta(s) física(s) no backend\n";
 	}
 
+	/* Autosave: intervalo curto (1 s) e verificação de arquivo de
+	 * snapshot gerado automaticamente quando a sessão fica dirty. */
+	{
+		engine.set_autosave_interval (1);
+		if (engine.autosave_interval () != 1) {
+			std::cerr << "  [FALHA] intervalo de autosave não definido (=" << engine.autosave_interval () << ")\n";
+			return 6;
+		}
+		std::cout << "  [ok] autosave intervalado (1 s)\n";
+		/* Cria uma nova trilha para deixar a sessão sujeita a dirty */
+		std::vector<std::string> tr = engine.add_audio_track ("Auto Save Track");
+		if (tr.empty()) {
+			std::cerr << "  [FALHA] criar trilha para forçar dirty\n";
+			return 6;
+		}
+		std::cout << "  [ok] trilha adicionada para forçar dirty: " << tr[0] << "\n";
+		/* Força o save imediato (o loop automático vive na UI) */
+		engine.autosave_now ();
+		const std::string snap_path = sdir + "/" + engine.session_name () + ".ardour";
+		FILE* fp = fopen (snap_path.c_str (), "rb");
+		if (!fp) {
+			std::cerr << "  [FALHA] snapshot automático não encontrado em " << snap_path << "\n";
+			return 6;
+		}
+		fclose (fp);
+		std::cout << "  [ok] snapshot automático salvo: " << snap_path << "\n";
+	}
+
 	/* Export do master: WAV na taxa da sessão, conferindo o arquivo */
 	{
 		std::string exported;

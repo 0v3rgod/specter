@@ -310,6 +310,27 @@ Engine::close_session ()
 	_session = 0;
 }
 
+void
+Engine::set_autosave_interval (unsigned seconds)
+{
+	_autosave_interval_ms = seconds * 1000u;
+}
+
+unsigned
+Engine::autosave_interval () const
+{
+	return _autosave_interval_ms / 1000u;
+}
+
+void
+Engine::autosave_now ()
+{
+	if (!_session || !_session->dirty ()) { return; }
+	if (_session->save_state () != 0) {
+		log_line ("[AUTOSAVE] falha ao salvar estado da sessao");
+	}
+}
+
 std::string
 Engine::session_name () const
 {

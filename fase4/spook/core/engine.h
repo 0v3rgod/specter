@@ -99,10 +99,18 @@ class Engine {
 	std::vector<std::string> list_chains ();
 	std::vector<fx::Slot> list_plugin_chain (std::string const& route);
 
+	/* autosave: quando a sessão está sujeita a dirty, salva o estado.
+	 * set_autosave_interval() guarda o intervalo (o loop automático
+	 * vive na camada UI, em thread única — ver main_window). */
+	void set_autosave_interval (unsigned seconds);
+	unsigned autosave_interval () const;
+	void autosave_now ();
+
   private:
 	ARDOUR::AudioEngine* _engine;
 	ARDOUR::Session*     _session;
 	bool                 _initialised;
+	unsigned             _autosave_interval_ms = 60000;
 };
 
 } // namespace spook
