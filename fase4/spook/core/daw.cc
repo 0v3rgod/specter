@@ -29,6 +29,7 @@
 #include "ardour/presentation_info.h"
 #include "ardour/route.h"
 #include "ardour/session.h"
+#include "ardour/session_directory.h"
 #include "ardour/solo_control.h"
 #include "ardour/source_factory.h"
 #include "ardour/track.h"
@@ -456,25 +457,82 @@ Daw::import_audio_clip (int route_idx, std::string const& path, std::string& err
 	if (!AudioFileSource::get_soundfile_info (path, info, source_err) || !info.seekable || info.channels < 1 || info.length < 1) {
 		err = "não foi possível ler o áudio: " + source_err; return false;
 	}
+
+	/* Taxa de amostragem: o libardour NÃO resampla ao ler a fonte, então
+	 * arquivo com SR diferente tocaria na velocidade errada. Recusar com
+	 * mensagem clara em vez de importar errado em silêncio. */
+	const samplepos_t session_sr = _session->sample_rate ();
+	if (session_sr > 0 && (samplepos_t) std::llround (info.samplerate) != session_sr) {
+		err = "taxa de amostragem do arquivo (" + std::to_string ((long) std::llround (info.samplerate)) + " Hz) difere da sessão (" +
+		      std::to_string ((long) session_sr) + " Hz) — importe um arquivo em " + std::to_string ((long) session_sr) + " Hz";
+		return false;
+	}
+
+	/* Copiar a mídia para DENTRO da sessão (sound_path =
+	 * interchange/<nome>/audiofiles): fonte externa quebra assim que o
+	 * arquivo original é movido ou apagado. */
+	const std::string::size_type slash = path.find_last_of ("/");
+	const std::string base = slash == std::string::npos ? path : path.substr (slash + 1);
+	std::string local_path = path;
 	try {
-		std::shared_ptr<Source> source = SourceFactory::createExternal (DataType::AUDIO, *_session, path, 0, Source::Flag (0), true, false);
-		if (!source) { err = "o motor não abriu a fonte de áudio"; return false; }
+		const std::string dest_dir = _session->session_directory ().sound_path ();
+		std::string dest = dest_dir + "/" + base;
+		if (dest != path) {
+			const std::string::size_type dot = base.find_last_of ('.');
+			const std::string stem = dot == std::string::npos ? base : base.substr (0, dot);
+			const std::string ext  = dot == std::string::npos ? std::string () : base.substr (dot);
+			int suffix = 1;
+			while (std::ifstream (dest).good ()) {
+				dest = dest_dir + "/" + stem + "-" + std::to_string (++suffix) + ext;
+			}
+			std::ifstream in (path, std::ios::binary);
+			std::ofstream out (dest, std::ios::binary);
+			if (!in || !out) { err = "falha ao copiar o áudio para a sessão: " + dest; return false; }
+			out << in.rdbuf ();
+			if (!out) { err = "falha ao copiar o áudio para a sessão: " + dest; return false; }
+			local_path = dest;
+		}
+	} catch (std::exception const& e) {
+		err = std::string ("falha preparando a mídia na sessão: ") + e.what (); return false;
+	}
+
+	try {
+		/* Um Source por canal, até o número de canais da trilha (estéreo
+		 * completo numa trilha estéreo; mono continua mono). Antes só o
+		 * canal 0 era importado, mesmo em arquivo estéreo. */
+		const int track_ch = (int) track->n_inputs ().n_audio ();
+		const int n_ch = track_ch > 0 ? std::min<int> (info.channels, track_ch) : info.channels;
+		if (info.channels > n_ch) {
+			log_line ("[CLIP] arquivo tem " + std::to_string (info.channels) + " canais, a trilha aceita " +
+			          std::to_string (n_ch) + " — importando os primeiros " + std::to_string (n_ch));
+		}
+		SourceList sources;
+		for (int ch = 0; ch < n_ch; ++ch) {
+			std::shared_ptr<Source> src = SourceFactory::createExternal (DataType::AUDIO, *_session, local_path, ch, Source::Flag (0), true, false);
+			if (!src) { err = "o motor não abriu a fonte de áudio (canal " + std::to_string (ch + 1) + ")"; return false; }
+			sources.push_back (src);
+		}
 		PBD::PropertyList props;
 		props.add (ARDOUR::Properties::start, timepos_t ((samplepos_t) 0));
-		props.add (ARDOUR::Properties::length, source->length ());
-		const std::string::size_type slash = path.find_last_of ("/");
-		std::string clip_name = slash == std::string::npos ? path : path.substr (slash + 1);
+		props.add (ARDOUR::Properties::length, sources[0]->length ());
+		std::string clip_name = base;
 		const std::string::size_type dot = clip_name.find_last_of ('.');
 		if (dot != std::string::npos) { clip_name.erase (dot); }
 		props.add (ARDOUR::Properties::name, clip_name);
 		props.add (ARDOUR::Properties::layer, 0);
 		props.add (ARDOUR::Properties::whole_file, true);
-		props.add (ARDOUR::Properties::external, true);
+		props.add (ARDOUR::Properties::external, local_path == path);
 		props.add (ARDOUR::Properties::opaque, true);
-		std::shared_ptr<Region> clip = RegionFactory::create (source, props, true);
+		std::shared_ptr<Region> clip = RegionFactory::create (sources, props, true);
 		if (!clip) { err = "falha ao construir região de áudio"; return false; }
-		track->playlist ()->add_region (clip, timepos_t (_session->transport_sample ()), 1.0, false);
-		log_line ("[CLIP] + ÁUDIO " + path);
+		std::shared_ptr<Playlist> pl = track->playlist ();
+		pl->clear_changes ();
+		pl->clear_owned_changes ();
+		pl->add_region (clip, timepos_t (_session->transport_sample ()), 1.0, false);
+		_session->begin_reversible_command ("SPOOK: importar áudio");
+		pl->rdiff_and_add_command (_session);
+		_session->commit_reversible_command ();
+		log_line ("[CLIP] + ÁUDIO " + path + " -> " + local_path + " (" + std::to_string (n_ch) + " canal(is))");
 		return true;
 	} catch (std::exception const& e) {
 		err = std::string ("falha importando áudio: ") + e.what (); return false;
