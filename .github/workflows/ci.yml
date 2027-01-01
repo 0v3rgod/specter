@@ -24,7 +24,22 @@ jobs:
             g++ \
             xvfb \
             ardour \
-            libboost-dev
+            libboost-dev \
+            libltc-dev \
+            liblo-dev \
+            libaubio-dev \
+            libtag1-dev \
+            libfftw3-dev \
+            libfluidsynth-dev \
+            liblrdf0-dev \
+            libarchive-dev \
+            vamp-plugin-sdk \
+            liblilv-dev \
+            libsamplerate0-dev \
+            libsndfile1-dev \
+            libusb-1.0-0-dev \
+            libwebsockets-dev \
+            libcurl4-openssl-dev
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
