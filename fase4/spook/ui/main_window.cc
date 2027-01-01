@@ -434,7 +434,10 @@ strong (std::string const& text)
 Gtk::Label*
 dim (std::string const& text)
 {
-	return label (text, "spook-dim");
+	Gtk::Label* l = label (text, "spook-dim");
+	l->set_line_wrap (true);
+	l->set_line_wrap_mode (Pango::WRAP_WORD);
+	return l;
 }
 
 Gtk::Label*
@@ -555,6 +558,8 @@ readout (std::string const& rotulo, Gtk::Label** valor_out, bool acento = false)
 	if (acento) { cls (*outer, "acc"); }
 	Gtk::Label* rl = label (rotulo, "rl");
 	Gtk::Label* rv = label ("—", "rv");
+	rv->set_ellipsize (Pango::ELLIPSIZE_END);
+	rv->set_max_width_chars (14);
 	outer->pack_start (*rl, false, false, 0);
 	outer->pack_start (*rv, false, false, 0);
 	if (valor_out) { *valor_out = rv; }
@@ -712,7 +717,7 @@ MainWindow::MainWindow ()
 	 * janela GTK o tenha mesmo antes de o cache do tema ser recarregado. */
 	try { set_icon_from_file (exe_dir () + "/assets/specter-icon.png"); }
 	catch (const Glib::Error&) { /* launcher ainda pode resolver pelo hicolor */ }
-	set_default_size (1240, 800);
+	set_default_size (1200, 700);
 	cls (*this, "spook-window");
 
 	_engine.reset (new Engine);
@@ -1052,7 +1057,7 @@ MainWindow::build_header ()
 Gtk::Widget*
 MainWindow::build_transport ()
 {
-	Gtk::Box* t = box (Gtk::ORIENTATION_HORIZONTAL, 10);
+	Gtk::Box* t = box (Gtk::ORIENTATION_HORIZONTAL, 6);
 	cls (*t, "spook-transport");
 
 	/* motor (libardour) — o resto do transporte só vive depois disto */
@@ -1133,7 +1138,7 @@ MainWindow::build_transport ()
 
 	/* medidor de CPU (dado real de /proc/stat) */
 	Gtk::Box* cpu = box (Gtk::ORIENTATION_VERTICAL, 2);
-	cpu->set_size_request (150, -1);
+	cpu->set_size_request (100, -1);
 	cpu->pack_start (*label ("CPU ARCH", "spook-ruler"), false, false, 0);
 	_cpu_bar = Gtk::manage (new Gtk::LevelBar);
 	_cpu_bar->set_min_value (0.0);
@@ -1367,7 +1372,7 @@ MainWindow::build_mixer_tab ()
 
 	Gtk::ScrolledWindow* sc = Gtk::manage (new Gtk::ScrolledWindow);
 	sc->add (*_mixer_box);
-	sc->set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_NEVER);
+	sc->set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_AUTOMATIC);
 	sc->set_hexpand (true);
 	sc->set_vexpand (true);
 	b->pack_start (*sc, true, true, 0);
@@ -2492,6 +2497,7 @@ MainWindow::build_master_tab ()
 	info->pack_start (*_master_state, false, false, 0);
 
 	Gtk::Button* mfx = push ("ABRIR FX DO MASTER →", "cyan");
+	mfx->set_halign (Gtk::ALIGN_START);
 	mfx->set_tooltip_text ("inserir ou regular EQ/Limiter no bus master na aba FX");
 	mfx->signal_clicked ().connect ([this] () {
 		if (!_daw->attached ()) { set_status ("abra uma sessão primeiro.", true); return; }
@@ -2772,11 +2778,16 @@ MainWindow::build_arrange_tab ()
 			if (end <= left || x >= w) { continue; }
 			const unsigned int pal[] = { 0xff3d8bu, 0x34e1e1u, 0xb98bffu, 0xffb020u, 0x25e08au };
 			const unsigned int p = pal[i % 5];
-			cr->set_source_rgba (((p >> 16) & 255) / 255.0, ((p >> 8) & 255) / 255.0, (p & 255) / 255.0, 0.16);
-			cr->rectangle (std::max (left, x), ruler, std::min (w, end) - std::max (left, x), lanes_h); cr->fill ();
+			const double sx = std::max (left, x);
+			const double sw_width = std::min (w, end) - sx;
+			/* Faixa sutil no fundo das lanes e faixa destacada no topo (seção header) */
+			cr->set_source_rgba (((p >> 16) & 255) / 255.0, ((p >> 8) & 255) / 255.0, (p & 255) / 255.0, 0.05);
+			cr->rectangle (sx, ruler, sw_width, lanes_h); cr->fill ();
+			cr->set_source_rgba (((p >> 16) & 255) / 255.0, ((p >> 8) & 255) / 255.0, (p & 255) / 255.0, 0.30);
+			cr->rectangle (sx, ruler, sw_width, 22); cr->fill ();
 			cr->set_source_rgba (((p >> 16) & 255) / 255.0, ((p >> 8) & 255) / 255.0, (p & 255) / 255.0, 0.9);
-			cr->rectangle (std::max (left, x), ruler + 2, 3, lanes_h - 4); cr->fill ();
-			cr->set_font_size (10); cr->move_to (std::max (left, x) + 7, ruler + 17); cr->show_text (ms[i].name);
+			cr->rectangle (sx, ruler, 3, lanes_h); cr->fill ();
+			cr->set_font_size (10); cr->move_to (sx + 7, ruler + 15); cr->show_text (ms[i].name);
 		}
 
 		/* playhead */
@@ -4476,7 +4487,9 @@ MainWindow::build_scarlett_tab ()
 	 * rótulos PT-BR. */
 	Gtk::Box* cs = card ("BOTÕES DA PLACA");
 	_switch_box = box (Gtk::ORIENTATION_VERTICAL, 2);
-	cs->pack_start (*scrolled (*_switch_box), true, true, 0);
+	Gtk::ScrolledWindow* sc_switch = scrolled (*_switch_box);
+	sc_switch->set_min_content_height (280);
+	cs->pack_start (*sc_switch, true, true, 0);
 	b->pack_start (*cs, true, true, 0);
 
 	/* NÍVEIS — o "Level Meter" do próprio hardware (volátil): 12 medidores
@@ -4885,7 +4898,7 @@ MainWindow::build_log_tab ()
 	    "SPECTER — FASE 4 (binário único)\n"
 	    "motor: libardour (dinâmico, SEM GUI externa)   ·   UI: gtkmm-3.0\n"
 	    "backend padrão: None (Dummy) — sobe o motor processando silêncio, sem som\n"
-	    "tema: escuro de estúdio   ·   abas: ENGINE · SESSÃO · SCARLETT · PLUGINS · LOG\n"
+	    "tema: escuro de estúdio   ·   abas: ARRANJO · MIXER · VOZ · FX · MASTER · PROJETO · AÇÕES · ENGINE · SCARLETT · PLUGINS · LOG\n"
 	    "\n"
 	    "aguardando comandos…\n");
 	_log_view = Gtk::manage (new Gtk::TextView (_log_buf));
@@ -5006,6 +5019,8 @@ void
 MainWindow::debug_bootstrap_session ()
 {
 	if (!_sess_dir || !_sess_name) { return; }
+	int ignored = system ("rm -rf /tmp/opencode/spook-ui-dump");
+	(void) ignored;
 	_sess_dir->set_text ("/tmp/opencode/spook-ui-dump");
 	_sess_name->set_text ("uidump");
 	if (!_engine->engine_running ()) { on_start (); }

@@ -20,10 +20,11 @@ class FxRack : public Gtk::Box {
 	    : Gtk::Box (Gtk::ORIENTATION_VERTICAL, 6), _s (s), _route (route)
 	{
 		set_border_width (6);
+		set_size_request (-1, 380);
 		Gtk::Box* cols = Gtk::manage (new Gtk::Box (Gtk::ORIENTATION_HORIZONTAL, 12));
-		cols->pack_start (*column ("ADICIONAR", _browser, 230), false, false, 0);
-		cols->pack_start (*column ("CADEIA + SENDS (de cima para baixo)", _chain, 310), false, false, 0);
-		cols->pack_start (*column ("PAINEL DE REGULAGEM", _controls, 460), true, true, 0);
+		cols->pack_start (*column ("ADICIONAR", _browser, 240), false, false, 0);
+		cols->pack_start (*column ("CADEIA + SENDS (de cima para baixo)", _chain, 320), false, false, 0);
+		cols->pack_start (*column ("PAINEL DE REGULAGEM", _controls, 480), true, true, 0);
 		pack_start (*cols, true, true, 0);
 		_status.set_halign (Gtk::ALIGN_START);
 		pack_start (_status, false, false, 0);
@@ -118,10 +119,11 @@ class FxRack : public Gtk::Box {
 		Gtk::Label* l = Gtk::manage (new Gtk::Label (title, Gtk::ALIGN_START));
 		Gtk::ScrolledWindow* sw = Gtk::manage (new Gtk::ScrolledWindow ());
 		sw->set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+		sw->set_min_content_height (320);
 		body.set_orientation (Gtk::ORIENTATION_VERTICAL);
 		body.set_spacing (4);
 		sw->add (body);
-		col->set_size_request (width, -1);
+		col->set_size_request (width, 360);
 		col->pack_start (*l, false, false, 0);
 		col->pack_start (*sw, true, true, 0);
 		return col;
