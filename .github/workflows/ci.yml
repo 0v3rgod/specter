@@ -62,4 +62,7 @@ jobs:
         run: ./fase4/build-app.sh
 
       - name: Self-test
-        run: xvfb-run -a env SPOOK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
+        run: |
+          mkdir -p /tmp
+          export TMPDIR=/tmp
+          xvfb-run -a env SPOOK_NON_UNIQUE=1 TMPDIR=/tmp timeout 120 ./fase4/app.sh --self-test
