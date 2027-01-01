@@ -41,6 +41,9 @@ jobs:
             libwebsockets-dev \
             libcurl4-openssl-dev
 
+      - name: Vendor Ardour runtime
+        run: ./fase4/tools/vendor-ardour.sh
+
       - name: Build SPECTER
         run: ./fase4/build-app.sh
 
