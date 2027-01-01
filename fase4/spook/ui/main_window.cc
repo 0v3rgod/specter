@@ -1396,6 +1396,11 @@ MainWindow::refresh_mixer ()
 		sig += ss[i].name;
 		sig += ss[i].is_master ? "#" : ".";
 		sig += ss[i].is_midi ? "i" : "a";
+		for (auto const& plugin : ss[i].plugins) {
+			sig += "<";
+			sig += plugin;
+			sig += ">";
+		}
 		sig += "|";
 	}
 
@@ -1449,8 +1454,19 @@ MainWindow::refresh_mixer ()
 			strip->pack_start (*bd, false, false, 0);
 
 			/* efeitos */
-			Gtk::Button* bfx = Gtk::manage (new Gtk::Button ("+ FX"));
-			bfx->set_tooltip_text ("adicionar e ajustar efeitos deste canal");
+			Gtk::Button* bfx = Gtk::manage (new Gtk::Button (
+				m.plugins.empty () ? std::string ("+ FX")
+				                   : "+ FX · " + std::to_string (m.plugins.size ())));
+			if (m.plugins.empty ()) {
+				bfx->set_tooltip_text ("adicionar e ajustar efeitos deste canal");
+			} else {
+				std::string tip;
+				for (size_t pi = 0; pi < m.plugins.size (); ++pi) {
+					if (pi) { tip += "\n"; }
+					tip += m.plugins[pi];
+				}
+				bfx->set_tooltip_text (tip + "\n\nclique para abrir o painel de efeitos");
+			}
 			const std::string canal = m.name;
 			bfx->signal_clicked ().connect ([this, canal] () {
 				open_fx_rack (*this, _engine->session (), canal);

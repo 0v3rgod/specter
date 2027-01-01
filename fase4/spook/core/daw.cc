@@ -1006,6 +1006,14 @@ Daw::strips () const
 			s.peak[0] = r->peak_meter ()->meter_level (0, MeterPeak);
 			s.peak[1] = (s.nchan > 1) ? r->peak_meter ()->meter_level (1, MeterPeak) : s.peak[0];
 		}
+		for (unsigned n = 0; std::shared_ptr<PluginInsert> pi =
+		         std::dynamic_pointer_cast<PluginInsert> (r->nth_plugin (n)); ++n) {
+			if (pi->plugin ()) {
+				std::string label = pi->plugin ()->name ();
+				if (!pi->enabled ()) { label += " (bypass)"; }
+				s.plugins.push_back (label);
+			}
+		}
 		out.push_back (s);
 	}
 	return out;

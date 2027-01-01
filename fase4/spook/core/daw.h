@@ -53,6 +53,8 @@ struct RouteStrip {
 	 * nenhuma) e escolha de monitoração: 0=Auto, 1=Input, 2=Disk. */
 	std::string  input_first;
 	int          monitor    = 0;
+	/* Nomes dos plugins inseridos, na ordem do sinal; sufixo indica bypass. */
+	std::vector<std::string> plugins;
 };
 
 /* Um local da sessão: marcador (IsMark) ou região (IsRangeMarker). */

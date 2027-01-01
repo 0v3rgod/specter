@@ -78,6 +78,7 @@ SOURCES=(
   "$HERE/spook/ui/spectrum.cc"
   "$HERE/spook/ui/meter.cc"
   "$HERE/spook/ui/knob.cc"
+  "$HERE/spook/ui/gr_meter.cc"
   "$HERE/spook/ui/file_selector.cc"
 )
 
