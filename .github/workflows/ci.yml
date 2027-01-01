@@ -8,43 +8,43 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Install build dependencies
+      - name: Install build and runtime dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            pkg-config \
-            libgtkmm-3.0-dev \
-            libglibmm-2.4-dev \
-            libcairo2-dev \
-            libasound2-dev \
-            libxml2-dev \
-            g++ \
-            xvfb \
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            git \
+            pkgconf \
+            gtkmm3 \
+            libxml2 \
+            alsa-lib \
             ardour \
-            libboost-dev \
-            libltc-dev \
-            liblo-dev \
-            libaubio-dev \
-            libtag1-dev \
-            libfftw3-dev \
-            libfluidsynth-dev \
-            liblrdf0-dev \
-            libarchive-dev \
+            xorg-server-xvfb \
+            boost \
+            libltc \
+            liblo \
+            aubio \
+            taglib \
+            fftw \
+            fluidsynth \
+            liblrdf \
+            libarchive \
             vamp-plugin-sdk \
-            liblilv-dev \
-            libsamplerate0-dev \
-            libsndfile1-dev \
-            libusb-1.0-0-dev \
-            libwebsockets-dev \
-            libcurl4-openssl-dev
+            lilv \
+            libsamplerate \
+            libsndfile \
+            libusb \
+            libwebsockets \
+            curl
 
       - name: Vendor Ardour runtime
-        run: ./fase4/tools/vendor-ardour.sh || true
+        run: ./fase4/tools/vendor-ardour.sh
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
@@ -52,4 +52,4 @@ jobs:
       - name: Self-test
         run: |
           mkdir -p /tmp/opencode
-          xvfb-run -a env SPOOK_NON_UNIQUE=1 timeout 120 ./fase4/app.sh --self-test
+          xvfb-run -a env SPOOK_NON_UNIQUE=1 TMPDIR=/tmp timeout 120 ./fase4/app.sh --self-test
