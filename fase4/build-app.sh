@@ -114,6 +114,7 @@ echo "== linkando =="
 # linker precisa do caminho absoluto do vendor para achar as NEEDED indiretas.
 g++ "${OBJECTS[@]}" -o "$OUT" \
     -L"$ARD_LIBDIR" -Wl,-rpath-link,"$ARD_LIBDIR" \
+    -L/usr/lib -L/usr/lib/x86_64-linux-gnu -Wl,-rpath-link,/usr/lib -Wl,-rpath-link,/usr/lib/x86_64-linux-gnu \
     -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/vendor/ardour/lib' \
     -lardour -lardourcp -lpbd -levoral -ltemporal -lmidipp -laudiographer \
     $PKG_LIBS -lstdc++
