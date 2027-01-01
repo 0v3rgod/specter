@@ -201,6 +201,7 @@ class Daw {
 	bool set_mute  (int idx, bool on, std::string& err);
 	bool set_solo  (int idx, bool on, std::string& err);
 	bool set_arm   (int idx, bool on, std::string& err);
+	bool add_plugin (int idx, std::string const& uid, std::string& err);
 	/* Entradas físicas de áudio disponíveis no backend (ex.: capture_1/2 do
 	 * JACK/PipeWire ou as entradas da Scarlett via ALSA). */
 	std::vector<std::string> physical_audio_inputs () const;

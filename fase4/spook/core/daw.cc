@@ -1,6 +1,8 @@
 #include "core/daw.h"
 #include "core/log.h"
 
+#include "ardour/plugin_insert.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1097,6 +1099,28 @@ Daw::set_arm (int idx, bool on, std::string& err)
 	if (!t || !t->rec_enable_control ()) { err = "rota não é trilha (sem arm)"; return false; }
 	t->rec_enable_control ()->set_value (on ? 1.0 : 0.0, PBD::Controllable::NoGroup);
 	return true;
+}
+
+bool
+Daw::add_plugin (int idx, std::string const& uid, std::string& err)
+{
+	Route* r = route_at (idx);
+	if (!r) { err = "rota inexistente"; return false; }
+
+	for (auto const& info : PluginManager::instance ().lv2_plugin_info ()) {
+		if (info->unique_id != uid) { continue; }
+		PluginPtr p = info->load (*_session);
+		if (!p) { err = "plugin não carregou"; return false; }
+		std::shared_ptr<Processor> proc (new PluginInsert (*_session, *r, p));
+		if (r->add_processor (proc, PreFader) != 0) {
+			err = "a trilha recusou o plugin (canais incompatíveis?)";
+			return false;
+		}
+		proc->enable (true);
+		return true;
+	}
+	err = "plugin não encontrado";
+	return false;
 }
 
 std::vector<std::string>

@@ -100,6 +100,8 @@ class MainWindow : public Gtk::Window {
 	void on_route_rename (int idx, Gtk::Entry* input);
 	void on_route_color (int idx, Gdk::RGBA const& color);
 	void on_track_input (int idx, Gtk::ComboBoxText* combo);
+	void on_add_plugin (int idx);
+	bool add_plugin (int idx, std::string const& uid, std::string& err);
 	void on_track_monitor (int idx);
 	void on_export_master ();
 	void on_scarlett_scan ();

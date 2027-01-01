@@ -3318,9 +3318,29 @@ MainWindow::on_track_monitor (int idx)
 		set_status ("monitoração: " + err, true);
 		return;
 	}
-	static const char* names[3] = { "Auto (entrada quando armada)", "só entrada (In)", "só playback (Disk)" };
-	set_status (std::string ("monitoração: ") + names[next]);
-	refresh_mixer ();
+}
+
+void
+MainWindow::on_add_plugin (int idx)
+{
+	if (!_daw->attached ()) { set_status ("nenhuma sessao aberta.", true); return; }
+
+	if (plugin_list ().empty ()) { plugins_from_cache (); }
+
+	Gtk::Dialog d ("Inserir plugin", *this, true);
+	Gtk::ComboBoxText cb;
+	for (auto const& p : plugin_list ()) {
+		if (p.type == "LV2") { cb.append (p.unique_id, p.name); }
+	}
+	d.get_content_area ()->pack_start (cb, false, false, 8);
+	d.add_button ("CANCELAR", Gtk::RESPONSE_CANCEL);
+	d.add_button ("INSERIR", Gtk::RESPONSE_OK);
+	d.show_all_children ();
+	if (d.run () != Gtk::RESPONSE_OK || cb.get_active_id ().empty ()) { return; }
+
+	std::string err;
+	if (!add_plugin (idx, cb.get_active_id (), err)) { set_status (err, true); return; }
+	set_status ("plugin inserido.");
 }
 
 void
@@ -4264,6 +4284,13 @@ MainWindow::debug_key_test ()
 		log_line (std::string ("[TECLA] espaço com foco num Entry -> ")
 		          + (pego ? "TRATADA (ERRADO: roubou a tecla)" : "ignorada (correto)"));
 	}
+}
+
+bool
+MainWindow::add_plugin (int idx, std::string const& uid, std::string& err)
+{
+	if (!_daw->attached ()) { err = "nenhuma sessao aberta"; return false; }
+	return _daw->add_plugin (idx, uid, err);
 }
 
 } // namespace spook
