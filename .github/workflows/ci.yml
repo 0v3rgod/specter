@@ -12,6 +12,9 @@ jobs:
       image: archlinux:latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
 
       - name: Install build and runtime dependencies
         run: |
@@ -46,13 +49,15 @@ jobs:
 
       - name: Verify key Ardour header exists
         run: |
-          ls -la fase4/src/ardour/libs/ardour/ardour/ | head -20
+          echo "--- Contents of fase4/src/ardour/libs/ ---"
+          ls -la fase4/src/ardour/libs/ || echo "LIBS DIR MISSING"
+          echo "--- Contents of fase4/src/ardour/libs/ardour/ ---"
+          ls -la fase4/src/ardour/libs/ardour/ || echo "ARDOUR DIR MISSING"
+          echo "--- Check header ---"
           ls -la fase4/src/ardour/libs/ardour/ardour/automation_control.h || echo "HEADER MISSING"
-          echo "--- Include paths that build-app.sh will generate ---"
+          echo "--- Glob expansion test ---"
           SRC="fase4/src/ardour"
-          for d in "$SRC"/libs/*/; do echo "-I$d"; done
-          echo "--- Check if libs/ardour exists ---"
-          ls -d fase4/src/ardour/libs/ardour/ || echo "DIR MISSING"
+          for d in "$SRC"/libs/*/; do echo "FOUND: $d"; done
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
