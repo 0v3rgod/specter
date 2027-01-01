@@ -49,9 +49,15 @@ INC+=(-I"$SRC/libs/ardour")
 INC+=(-I"$SRC/libs/ctrl-interface/control_protocol")
 
 echo "=== Include paths ==="
+echo "PWD: $(pwd)"
+echo "SRC: $SRC"
+echo "--- Contents of $SRC/libs/ ---"
+ls -la "$SRC/libs/" 2>&1 || echo "LIBS DIR MISSING"
+echo "--- Contents of $SRC/libs/ardour/ ---"
+ls -la "$SRC/libs/ardour/" 2>&1 || echo "ARDOUR DIR MISSING"
 for p in "${INC[@]}"; do echo "  $p"; done
 echo "=== Checking ardour/automation_control.h ==="
-ls -la "$SRC/libs/ardour/ardour/automation_control.h" || echo "MISSING"
+ls -la "$SRC/libs/ardour/ardour/automation_control.h" 2>&1 || echo "MISSING"
 
 DEFS=(
   -DPROGRAM_NAME='"SPECTER"'
