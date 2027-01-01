@@ -55,6 +55,8 @@ struct RouteStrip {
 	int          monitor    = 0;
 	/* Nomes dos plugins inseridos, na ordem do sinal; sufixo indica bypass. */
 	std::vector<std::string> plugins;
+	/* Resumo dos sends auxiliares: "destino pré/pós +12.0 dB". */
+	std::vector<std::string> sends;
 };
 
 /* Um local da sessão: marcador (IsMark) ou região (IsRangeMarker). */
@@ -229,6 +231,7 @@ class Daw {
 
 	/* -------------------------------------------------------------- SESSÃO */
 	std::vector<std::string> new_audio_track (std::string const& name, unsigned int chans);
+	std::vector<std::string> new_audio_bus (std::string const& name, unsigned int chans);
 	std::vector<std::string> new_midi_track (std::string const& name);
 	/* Duplica as propriedades de mix da trilha selecionada (nome, tipo,
 	 * canais, ganho/pan/M/S e cor); conteúdo/áudio não é clonado ainda. */

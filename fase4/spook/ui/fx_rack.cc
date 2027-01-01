@@ -7,45 +7,109 @@
 
 #include "core/fx.h"
 #include "core/plugins.h"
+#include "core/sandbox.h"
 #include "ui/eq_view.h"
 #include "ui/gr_meter.h"
 #include "ui/knob.h"
 
 namespace spook {
-namespace {
 
-class FxRack : public Gtk::Dialog {
+class FxRack : public Gtk::Box {
   public:
-	FxRack (Gtk::Window& parent, ARDOUR::Session* s, std::string const& route)
-	    : Gtk::Dialog ("Efeitos · " + route, parent, true), _s (s), _route (route)
+	FxRack (ARDOUR::Session* s, std::string const& route)
+	    : Gtk::Box (Gtk::ORIENTATION_VERTICAL, 6), _s (s), _route (route)
 	{
-		set_default_size (1120, 640);
+		set_border_width (6);
 		Gtk::Box* cols = Gtk::manage (new Gtk::Box (Gtk::ORIENTATION_HORIZONTAL, 12));
-		cols->set_border_width (12);
-		cols->pack_start (*column ("ADICIONAR", _browser, 240), false, false, 0);
-		cols->pack_start (*column ("CADEIA + SENDS (de cima para baixo)", _chain, 320), false, false, 0);
-		cols->pack_start (*column ("PAINEL DE REGULAGEM", _controls, 470), true, true, 0);
-		get_content_area ()->pack_start (*cols, true, true, 0);
+		cols->pack_start (*column ("ADICIONAR", _browser, 230), false, false, 0);
+		cols->pack_start (*column ("CADEIA + SENDS (de cima para baixo)", _chain, 310), false, false, 0);
+		cols->pack_start (*column ("PAINEL DE REGULAGEM", _controls, 460), true, true, 0);
+		pack_start (*cols, true, true, 0);
 		_status.set_halign (Gtk::ALIGN_START);
-		get_content_area ()->pack_start (_status, false, false, 6);
-		add_button ("Fechar", Gtk::RESPONSE_CLOSE);
+		pack_start (_status, false, false, 0);
 
 		_search.set_placeholder_text ("Buscar: eq, comp, reverb…");
 		_browser.pack_start (_search, false, false, 0);
+
+		_cat_combo = Gtk::manage (new Gtk::ComboBoxText ());
+		_cat_combo->append ("all", "Categoria: todas");
+		_cat_combo->append ("eq", "EQ");
+		_cat_combo->append ("dyn", "Dinâmica");
+		_cat_combo->append ("dist", "Saturação/Dist.");
+		_cat_combo->append ("reverb", "Reverb");
+		_cat_combo->append ("delay", "Delay");
+		_cat_combo->append ("filter", "Filtros");
+		_cat_combo->append ("amp", "Amp/Guitarra");
+		_cat_combo->append ("instrument", "Instrumentos");
+		_cat_combo->append ("metering", "Medição");
+		_cat_combo->append ("utility", "Utilitários");
+		_cat_combo->set_active (0);
+		_cat_combo->set_tooltip_text ("filtrar por categoria detectada do plugin");
+		_browser.pack_start (*_cat_combo, false, false, 0);
+
+		_fmt_combo = Gtk::manage (new Gtk::ComboBoxText ());
+		_fmt_combo->append ("all", "Formato: todos");
+		_fmt_combo->append ("LV2", "LV2");
+		_fmt_combo->append ("VST3", "VST3");
+		_fmt_combo->set_active (0);
+		_browser.pack_start (*_fmt_combo, false, false, 0);
+
+		_place_combo = Gtk::manage (new Gtk::ComboBoxText ());
+		_place_combo->append ("Pré-fader");
+		_place_combo->append ("Pós-fader");
+		_place_combo->set_active (0);
+		_place_combo->set_tooltip_text ("posição do novo insert na cadeia");
+		_browser.pack_start (*_place_combo, false, false, 0);
+
 		_browser.pack_start (_results, false, false, 0);
 		_search.signal_search_changed ().connect (sigc::mem_fun (*this, &FxRack::fill_browser));
+		_cat_combo->signal_changed ().connect (sigc::mem_fun (*this, &FxRack::fill_browser));
+		_fmt_combo->signal_changed ().connect (sigc::mem_fun (*this, &FxRack::fill_browser));
 
 		if (plugin_list ().empty ()) { plugins_from_cache (); }
 		fill_browser ();
 		fill_chain ();
 		_gr_tick = Glib::signal_timeout ().connect (sigc::mem_fun (*this, &FxRack::on_gr_tick), 100);
-		show_all_children ();
 	}
 
 	~FxRack () override
 	{
 		_gr_tick.disconnect ();
 	}
+
+	void set_session (ARDOUR::Session* s)
+	{
+		_s = s;
+		_selected = -1;
+		_eq_view = nullptr;
+		_gr_meter = nullptr;
+		fill_browser ();
+		fill_chain ();
+	}
+
+	void set_route (std::string const& route)
+	{
+		_route = route;
+		_selected = -1;
+		fill_chain ();
+	}
+
+	std::string const& route () const { return _route; }
+
+	void refresh ()
+	{
+		fill_chain ();
+	}
+
+	void select_plugin (int n)
+	{
+		const std::vector<fx::Slot> slots = fx::list (_s, _route);
+		if (n < 0 || n >= (int) slots.size ()) { return; }
+		_selected = n;
+		fill_chain ();
+	}
+
+	int selected_plugin () const { return _selected; }
 
   private:
 	Gtk::Widget* column (char const* title, Gtk::Box& body, int width)
@@ -89,25 +153,52 @@ class FxRack : public Gtk::Dialog {
 		return "";
 	}
 
+	static std::string plugin_bucket (PluginEntry const& e)
+	{
+		const std::string s = Glib::ustring (e.category + " " + e.name + " " + e.creator).lowercase ();
+		auto has = [&] (const char* w) { return s.find (w) != std::string::npos; };
+		if (has ("equalizer") || has (" eq") || has ("equaliser")) return "eq";
+		if (has ("dynamics") || has ("compressor") || has ("limiter") || has ("gate") ||
+		    has ("expander") || has ("deesser") || has ("de-esser") || has ("de esser")) return "dyn";
+		if (has ("distortion") || has ("saturation") || has ("clip") || has ("fuzz") || has ("bitcrush")) return "dist";
+		if (has ("reverb")) return "reverb";
+		if (has ("delay")) return "delay";
+		if (has ("filter")) return "filter";
+		if (has ("amplifier") || has ("cabinet") || has ("guitar")) return "amp";
+		if (has ("synth") || has ("instrument") || has ("fluid") || has ("midi")) return "instrument";
+		if (has ("meter") || has ("loudness") || has ("spectrum") || has ("analyzer") || has ("analyser")) return "metering";
+		return "utility";
+	}
+
 	void fill_browser ()
 	{
 		_results.set_orientation (Gtk::ORIENTATION_VERTICAL);
 		clear (_results);
 		const Glib::ustring q = _search.get_text ().lowercase ();
+		const std::string cat = _cat_combo ? (std::string) _cat_combo->get_active_id () : "all";
+		const std::string fmt = _fmt_combo ? (std::string) _fmt_combo->get_active_id () : "all";
 		int shown = 0;
 		for (PluginEntry const& e : plugin_list ()) {
 			if (e.type != "LV2" && e.type != "VST3") { continue; }
-			if (Glib::ustring (e.name + " " + e.category).lowercase ().find (q) == Glib::ustring::npos) { continue; }
+			/* A sandbox do SPECTER só libera plugins conhecidos: não mostrar
+			 * botões que só vão falhar ao clicar. O catálogo completo continua
+			 * na aba PLUGINS para inspeção/varredura. */
+			if (!is_plugin_allowed (e.unique_id)) { continue; }
+			if (!fmt.empty () && fmt != "all" && e.type != fmt) { continue; }
+			if (!cat.empty () && cat != "all" && plugin_bucket (e) != cat) { continue; }
+			if (Glib::ustring (e.name + " " + e.category + " " + e.creator + " " + e.unique_id).lowercase ().find (q) == Glib::ustring::npos) { continue; }
 			std::string tag = category_tag (e.category);
-			std::string tip = (e.category + " · " + e.io).c_str ();
+			std::string tip = (e.type + " · " + e.category + " · " + e.creator + " · " + e.io).c_str ();
 			Gtk::Button* b = button (tag.empty () ? e.name : (tag + " " + e.name),
 			                        tag.empty () ? tip.c_str () : (tip + " " + tag).c_str ());
 			const std::string uri = e.unique_id;
 			b->signal_clicked ().connect ([this, uri] () {
 				std::string err;
-				if (fx::add (_s, _route, uri, err)) {
+				const bool post = _place_combo && _place_combo->get_active_row_number () == 1;
+				if (fx::add_at (_s, _route, uri, post, err)) {
 					_selected = (int) fx::list (_s, _route).size () - 1;
-					_status.set_text ("Efeito adicionado. Salve a sessão para manter.");
+					_status.set_text (post ? "Efeito adicionado pós-fader. Salve a sessão para manter."
+					                         : "Efeito adicionado pré-fader. Salve a sessão para manter.");
 				} else {
 					_status.set_text (err);
 				}
@@ -116,7 +207,11 @@ class FxRack : public Gtk::Dialog {
 			_results.pack_start (*b, false, false, 0);
 			if (++shown == 60) { break; }
 		}
-		if (!shown) { _results.pack_start (*Gtk::manage (new Gtk::Label ("Nada encontrado.")), false, false, 0); }
+		if (!shown) {
+			_results.pack_start (*Gtk::manage (new Gtk::Label ("Nada na sandbox para este filtro.\n"
+			                                                   "Só ACE utilitários estão liberados hoje.")),
+			                      false, false, 0);
+		}
 		_results.show_all ();
 	}
 
@@ -348,6 +443,7 @@ class FxRack : public Gtk::Dialog {
 
 	bool on_gr_tick ()
 	{
+		if (!get_mapped ()) { return true; }
 		if (_gr_meter && _selected >= 0) {
 			float gr = 0.0f;
 			const bool ok = fx::gain_reduction (_s, _route, (unsigned) _selected, gr);
@@ -388,6 +484,31 @@ class FxRack : public Gtk::Dialog {
 			header->pack_start (*_gr_meter, true, true, 0);
 		}
 		_controls.pack_start (*header, false, false, 0);
+
+		/* Presets do próprio plugin: carregar atualiza os widgets na hora. */
+		const std::vector<std::string> plugin_presets = fx::presets (_s, _route, n);
+		if (!plugin_presets.empty ()) {
+			Gtk::Box* prow = Gtk::manage (new Gtk::Box (Gtk::ORIENTATION_HORIZONTAL, 6));
+			prow->pack_start (*Gtk::manage (new Gtk::Label ("Preset do plugin:", Gtk::ALIGN_START)), false, false, 0);
+			Gtk::ComboBoxText* pcombo = Gtk::manage (new Gtk::ComboBoxText ());
+			for (auto const& label : plugin_presets) { pcombo->append (label); }
+			pcombo->set_active (0);
+			pcombo->set_hexpand (true);
+			Gtk::Button* pload = button ("Carregar", "aplicar o preset do plugin e atualizar os controles");
+			pload->signal_clicked ().connect ([this, pcombo, n] () {
+				const std::string label = (std::string) pcombo->get_active_text ();
+				std::string err;
+				if (label.empty () || !fx::load_preset (_s, _route, n, label, err)) {
+					_status.set_text (err.empty () ? "escolha um preset." : err);
+					return;
+				}
+				_status.set_text ("preset aplicado: " + label);
+				fill_controls ();
+			});
+			prow->pack_start (*pcombo, true, true, 0);
+			prow->pack_start (*pload, false, false, 0);
+			_controls.pack_start (*prow, false, false, 0);
+		}
 
 		/* Curva de EQ ligada aos mesmos parâmetros dos knobs abaixo. */
 		const std::vector<fx::EqBand> eq_bands = fx::eq_bands (params);
@@ -453,9 +574,10 @@ class FxRack : public Gtk::Dialog {
 				panel->pack_start (*c, false, false, 0);
 			} else {
 				Gtk::Label* val = Gtk::manage (new Gtk::Label (format_param_value (p, p.value), Gtk::ALIGN_CENTER));
+				const bool bipolar = p.lower < 0.0f && p.upper > 0.0f && std::abs (p.normal) < 1e-6f;
 				Knob* knob = Gtk::manage (new Knob ((double) p.lower, (double) p.upper,
 				                                     (double) p.value, (double) p.normal,
-				                                     p.logarithmic, p.integer));
+				                                     p.logarithmic, p.integer, bipolar));
 				knob->set_size_request (68, 68);
 				knob->set_halign (Gtk::ALIGN_CENTER);
 				knob->set_tooltip_text (
@@ -496,6 +618,9 @@ class FxRack : public Gtk::Dialog {
 	GainReductionMeter* _gr_meter = nullptr;
 	Gtk::ComboBoxText* _send_target = nullptr;
 	Gtk::ComboBoxText* _send_place = nullptr;
+	Gtk::ComboBoxText* _cat_combo = nullptr;
+	Gtk::ComboBoxText* _fmt_combo = nullptr;
+	Gtk::ComboBoxText* _place_combo = nullptr;
 	std::map<unsigned, Knob*> _knobs;
 	std::map<unsigned, Gtk::Label*> _param_values;
 	std::map<unsigned, Gtk::CheckButton*> _param_toggles;
@@ -503,13 +628,66 @@ class FxRack : public Gtk::Dialog {
 	sigc::connection _gr_tick;
 };
 
-} // namespace
+FxRack*
+make_fx_rack (ARDOUR::Session* s, std::string const& route)
+{
+	FxRack* rack = new FxRack (s, route);
+	Gtk::manage (rack);
+	return rack;
+}
+
+Gtk::Widget*
+fx_rack_widget (FxRack* rack)
+{
+	return rack;
+}
+
+void
+fx_rack_set_session (FxRack* rack, ARDOUR::Session* s)
+{
+	if (rack) { rack->set_session (s); }
+}
+
+void
+fx_rack_set_route (FxRack* rack, std::string const& route)
+{
+	if (rack) { rack->set_route (route); }
+}
+
+void
+fx_rack_refresh (FxRack* rack)
+{
+	if (rack) { rack->refresh (); }
+}
+
+void
+fx_rack_select_plugin (FxRack* rack, int n)
+{
+	if (rack) { rack->select_plugin (n); }
+}
+
+int
+fx_rack_selected_plugin (FxRack* rack)
+{
+	return rack ? rack->selected_plugin () : -1;
+}
+
+std::string
+fx_rack_route (FxRack* rack)
+{
+	return rack ? rack->route () : std::string ();
+}
 
 void
 open_fx_rack (Gtk::Window& parent, ARDOUR::Session* s, std::string const& route)
 {
 	if (!s) { return; }
-	FxRack d (parent, s, route);
+	Gtk::Dialog d ("Efeitos · " + route, parent, true);
+	d.set_default_size (1120, 640);
+	FxRack* rack = make_fx_rack (s, route);
+	d.get_content_area ()->pack_start (*rack, true, true, 0);
+	d.add_button ("Fechar", Gtk::RESPONSE_CLOSE);
+	d.show_all_children ();
 	d.run ();
 }
 

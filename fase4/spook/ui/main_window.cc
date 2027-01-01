@@ -17,9 +17,6 @@
 #include "core/gain_stage.h"
 #include "ui/fx_rack.h"
 #include "ui/knob.h"
-#include "ui/spectrum.h"
-#include "ui/meter.h"
-#include "ui/file_selector.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -53,6 +50,21 @@ namespace {
  */
 /* Zoom base controlado via GTK CssProvider dinâmico */
 static double g_zoom_factor = 1.0;
+
+/* Ordem do notebook principal: áreas de trabalho primeiro, utilitários depois. */
+enum {
+	kTabArrange = 0,
+	kTabMixer,
+	kTabVoice,
+	kTabFx,
+	kTabMaster,
+	kTabSession,
+	kTabActions,
+	kTabEngine,
+	kTabScarlett,
+	kTabPlugins,
+	kTabLog
+};
 
 const char* const kCssBase = R"CSS(
 * {
@@ -700,7 +712,7 @@ MainWindow::MainWindow ()
 	 * janela GTK o tenha mesmo antes de o cache do tema ser recarregado. */
 	try { set_icon_from_file (exe_dir () + "/assets/specter-icon.png"); }
 	catch (const Glib::Error&) { /* launcher ainda pode resolver pelo hicolor */ }
-	set_default_size (1080, 760);
+	set_default_size (1240, 800);
 	cls (*this, "spook-window");
 
 	_engine.reset (new Engine);
@@ -735,14 +747,19 @@ MainWindow::MainWindow ()
 		sw->add (*page);
 		return sw;
 	};
-	nb->append_page (*wrap_page (build_mixer_tab ()),    *label (" MIXER "));
+	nb->set_scrollable (true);
 	nb->append_page (*wrap_page (build_arrange_tab ()),  *label (" ARRANJO "));
-	nb->append_page (*wrap_page (build_session_tab ()),  *label (" SESSÃO "));
+	nb->append_page (*wrap_page (build_mixer_tab ()),    *label (" MIXER "));
+	nb->append_page (*wrap_page (build_voice_tab ()),    *label (" VOZ "));
+	nb->append_page (*wrap_page (build_fx_tab ()),       *label (" FX "));
+	nb->append_page (*wrap_page (build_master_tab ()),   *label (" MASTER "));
+	nb->append_page (*wrap_page (build_session_tab ()),  *label (" PROJETO "));
 	nb->append_page (*wrap_page (build_actions_tab ()),  *label (" AÇÕES "));
 	nb->append_page (*wrap_page (build_engine_tab ()),   *label (" ENGINE "));
 	nb->append_page (*wrap_page (build_scarlett_tab ()), *label (" SCARLETT "));
 	nb->append_page (*wrap_page (build_plugins_tab ()),  *label (" PLUGINS "));
 	nb->append_page (*wrap_page (build_log_tab ()),      *label (" LOG "));
+	nb->set_current_page (kTabMixer);
 	root->pack_start (*nb, true, true, 0);
 
 	root->pack_start (*build_statusbar (), false, false, 0);
@@ -814,7 +831,7 @@ MainWindow::MainWindow ()
 	sync_daw ();
 	refresh_transport ();
 
-	/* Depuracao: escolher a aba inicial (SPOOK_TAB=0..7). Serve para tirar
+	/* Depuracao: escolher a aba inicial (SPOOK_TAB=0..10). Serve para tirar
 	 * capturas headless de cada aba sem precisar clicar. Precisa esperar o
 	 * show_all() (feito pelo main.cc depois do construtor): o Gtk::Notebook
 	 * recusa trocar para uma pagina que ainda nao esta visivel. */
@@ -1330,25 +1347,18 @@ MainWindow::build_mixer_tab ()
 	});
 	head->pack_start (*ab, false, false, 0);
 
-	_export_fmt = Gtk::manage (new Gtk::ComboBoxText);
-	_export_fmt->set_tooltip_text ("formato do arquivo exportado do master");
-	_export_fmt->append ("WAV @ session-rate");
-	_export_fmt->append ("FLAC");
-	_export_fmt->append ("MP3");
-	_export_fmt->append ("Ogg/Vorbis");
-	_export_fmt->set_active (0);
-	head->pack_start (*_export_fmt, false, false, 0);
-
-	Gtk::Button* bex = tool ("EXPORTAR");
-	bex->set_tooltip_text ("exportar o mix do master no formato escolhido (faixa inteira)");
-	bex->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_export_master));
-	head->pack_start (*bex, false, false, 0);
+	Gtk::Button* mast_btn = tool ("MASTER / EXPORT →");
+	mast_btn->set_tooltip_text ("abrir aba MASTER para medição final e exportação");
+	mast_btn->signal_clicked ().connect ([this] () {
+		if (_nb) { _nb->set_current_page (kTabMaster); }
+	});
+	head->pack_start (*mast_btn, false, false, 0);
 
 	Gtk::Label* sp = Gtk::manage (new Gtk::Label (""));
 	head->pack_start (*sp, true, true, 0);
 	b->pack_start (*head, false, false, 0);
 
-	_mixer_state = dim ("abra uma sessão (aba SESSÃO) para o mixer aparecer.");
+	_mixer_state = dim ("abra uma sessão (aba PROJETO) para o mixer aparecer.");
 	b->pack_start (*_mixer_state, false, false, 0);
 
 	_mixer_box = box (Gtk::ORIENTATION_HORIZONTAL, 6);
@@ -1383,7 +1393,7 @@ MainWindow::refresh_mixer ()
 			_mixer_updating = false;
 		}
 		if (_mixer_info)  { _mixer_info->set_text ("0 tiras"); }
-		if (_mixer_state) { _mixer_state->set_text ("abra uma sessão (aba SESSÃO) para o mixer aparecer."); }
+		if (_mixer_state) { _mixer_state->set_text ("abra uma sessão (aba PROJETO) para o mixer aparecer."); }
 		return;
 	}
 
@@ -1401,6 +1411,9 @@ MainWindow::refresh_mixer ()
 			sig += plugin;
 			sig += ">";
 		}
+		sig += "{";
+		sig += std::to_string (ss[i].sends.size ());
+		sig += "}";
 		sig += "|";
 	}
 
@@ -1453,25 +1466,62 @@ MainWindow::refresh_mixer ()
 			bd->set_xalign (0.5f);
 			strip->pack_start (*bd, false, false, 0);
 
-			/* efeitos */
+			/* efeitos (inserts compactos + acesso não-modal ao painel FX) */
 			Gtk::Button* bfx = Gtk::manage (new Gtk::Button (
 				m.plugins.empty () ? std::string ("+ FX")
 				                   : "+ FX · " + std::to_string (m.plugins.size ())));
 			if (m.plugins.empty ()) {
-				bfx->set_tooltip_text ("adicionar e ajustar efeitos deste canal");
+				bfx->set_tooltip_text ("adicionar e ajustar efeitos deste canal (abre aba FX)");
 			} else {
 				std::string tip;
 				for (size_t pi = 0; pi < m.plugins.size (); ++pi) {
 					if (pi) { tip += "\n"; }
 					tip += m.plugins[pi];
 				}
-				bfx->set_tooltip_text (tip + "\n\nclique para abrir o painel de efeitos");
+				bfx->set_tooltip_text (tip + "\n\nclique para abrir o rack de efeitos na aba FX");
 			}
 			const std::string canal = m.name;
 			bfx->signal_clicked ().connect ([this, canal] () {
-				open_fx_rack (*this, _engine->session (), canal);
+				open_fx_panel (canal, -1, false);
 			});
 			strip->pack_start (*bfx, false, false, 0);
+
+			if (!m.plugins.empty ()) {
+				Gtk::Box* ins_box = box (Gtk::ORIENTATION_VERTICAL, 2);
+				const size_t lim = std::min<size_t> (m.plugins.size (), 3);
+				for (size_t pi = 0; pi < lim; ++pi) {
+					std::string lbl = m.plugins[pi];
+					if (lbl.size () > 13) { lbl = lbl.substr (0, 12) + "…"; }
+					Gtk::Button* pb = Gtk::manage (new Gtk::Button (lbl));
+					cls (*pb, "spook-go");
+					pb->set_tooltip_text (m.plugins[pi] + " — clique para regular na aba FX");
+					pb->signal_clicked ().connect ([this, canal, pi] () {
+						open_fx_panel (canal, (int) pi, false);
+					});
+					ins_box->pack_start (*pb, false, false, 0);
+				}
+				if (m.plugins.size () > lim) {
+					Gtk::Label* more = label ("+" + std::to_string (m.plugins.size () - lim) + " mais", "spook-dim");
+					more->set_xalign (0.5f);
+					ins_box->pack_start (*more, false, false, 0);
+				}
+				strip->pack_start (*ins_box, false, false, 0);
+			}
+
+			Gtk::Label* sndl = label (m.sends.empty () ? std::string ("sem sends")
+			                                           : std::to_string (m.sends.size ()) + " send(s)", "mixer-pan");
+			sndl->set_xalign (0.5f);
+			if (!m.sends.empty ()) {
+				std::string stip;
+				for (size_t si = 0; si < m.sends.size (); ++si) {
+					if (si) { stip += "\n"; }
+					stip += m.sends[si];
+				}
+				sndl->set_tooltip_text (stip);
+			} else {
+				sndl->set_tooltip_text ("nenhum send auxiliar — configure na aba FX");
+			}
+			strip->pack_start (*sndl, false, false, 0);
 
 			/* entrada física (só trilha de áudio) + monitoração */
 			Gtk::ComboBoxText* inp = nullptr;
@@ -1502,14 +1552,15 @@ MainWindow::refresh_mixer ()
 				strip->pack_start (*mon, false, false, 0);
 			}
 
-			/* pan: knob (arrastar na vertical; duplo clique volta ao centro) */
+			/* pan: knob bipolar (arrastar na vertical; duplo clique volta ao centro) */
 			Gtk::Label* pan_title = label ("PAN", "mixer-pan");
 			pan_title->set_xalign (0.5f);
 			strip->pack_start (*pan_title, false, false, 0);
-			Knob* pan = Gtk::manage (new Knob (m.pan_min, m.pan_max, m.pan, 0.0));
+			const double pan_center = 0.5 * (m.pan_min + m.pan_max);
+			Knob* pan = Gtk::manage (new Knob (m.pan_min, m.pan_max, m.pan, pan_center, false, false, true));
 			pan->set_size_request (64, 64);
 			pan->set_halign (Gtk::ALIGN_CENTER);
-			pan->set_tooltip_text ("pan — arrastar na vertical · Shift = ajuste fino · duplo clique = centro (C)");
+			pan->set_tooltip_text ("pan — arrastar na vertical · Shift = ajuste fino · duplo clique = centro (C) · Ctrl+clique = digitar");
 			Gtk::Label* panv = label (pan_txt (m.pan, m.pan_min, m.pan_max), "mixer-pan");
 			panv->set_xalign (0.5f);
 			strip->pack_start (*pan, false, false, 0);
@@ -1570,7 +1621,7 @@ MainWindow::refresh_mixer ()
 			u.pan_lo = m.pan_min; u.pan_hi = m.pan_max;
 			u.meter[0] = ml; u.meter[1] = mr;
 			u.mute = bm; u.solo = bs; u.arm = ba;
-			u.input = inp; u.mon = mon; u.monitor = m.monitor;
+			u.input = inp; u.mon = mon; u.sends_lbl = sndl; u.monitor = m.monitor;
 			_strip_ui.push_back (u);
 			const int k = (int) _strip_ui.size () - 1;
 
@@ -1685,6 +1736,17 @@ MainWindow::refresh_mixer ()
 		char b[32];
 		if (s.db) { std::snprintf (b, sizeof (b), "%+.1f dB", m.gain_db); s.db->set_text (b); }
 		if (s.panv) { s.panv->set_text (pan_txt (m.pan, s.pan_lo, s.pan_hi)); }
+		if (s.sends_lbl) {
+			const std::string stxt = m.sends.empty () ? std::string ("sem sends")
+			                                          : std::to_string (m.sends.size ()) + " send(s)";
+			if (s.sends_lbl->get_text () != stxt) { s.sends_lbl->set_text (stxt); }
+			std::string stip;
+			for (size_t si = 0; si < m.sends.size (); ++si) {
+				if (si) { stip += "\n"; }
+				stip += m.sends[si];
+			}
+			s.sends_lbl->set_tooltip_text (stip.empty () ? "nenhum send auxiliar — configure na aba FX" : stip);
+		}
 		if (s.name_entry && !s.name_entry->has_focus () && s.name_entry->get_text () != m.name) {
 			s.name_entry->set_text (m.name);
 		}
@@ -1743,6 +1805,769 @@ MainWindow::refresh_mixer ()
 			}
 			_scarlett_gain_state->show ();
 		}
+	}
+}
+
+/* ========================================================= VOZ · FX · MASTER */
+
+namespace {
+
+int
+find_plugin_slot (ARDOUR::Session* s, std::string const& route, std::string const& needle)
+{
+	const std::vector<fx::Slot> slots = fx::list (s, route);
+	for (size_t i = 0; i < slots.size (); ++i) {
+		std::string l = slots[i].name;
+		for (char& c : l) { if (c >= 'A' && c <= 'Z') { c = (char) (c - 'A' + 'a'); } }
+		if (l.find (needle) != std::string::npos) { return (int) i; }
+	}
+	return -1;
+}
+
+bool
+ensure_route_plugin (ARDOUR::Session* s, std::string const& route,
+                     std::string const& needle, std::string const& uri,
+                     int& out_slot, std::string& err)
+{
+	out_slot = find_plugin_slot (s, route, needle);
+	if (out_slot >= 0) { return true; }
+	if (!fx::add_at (s, route, uri, false, err)) { return false; }
+	out_slot = (int) fx::list (s, route).size () - 1;
+	return out_slot >= 0;
+}
+
+bool
+ensure_aux_bus_send (Daw* daw, ARDOUR::Session* s, std::string const& src_route,
+                     std::string const& bus_name, std::string const& uri,
+                     double send_db, std::string& err)
+{
+	if (!daw || !s || src_route.empty () || src_route == bus_name) { return false; }
+	bool bus_exists = false;
+	for (auto const& nm : daw->route_names ()) {
+		if (nm == bus_name) { bus_exists = true; break; }
+	}
+	if (!bus_exists) {
+		const std::vector<std::string> made = daw->new_audio_bus (bus_name, 2);
+		if (made.empty ()) { err = "falha ao criar bus auxiliar " + bus_name; return false; }
+		const std::string actual = made[0];
+		if (!fx::add_at (s, actual, uri, false, err)) { return false; }
+		if (uri == "urn:ardour:a-reverb") {
+			fx::set_by_label (s, actual, 0, "blend", 1.0f);
+			fx::set_by_label (s, actual, 0, "room size", 0.72f);
+		} else if (uri == "urn:ardour:a-delay") {
+			fx::set_by_label (s, actual, 0, "dry/wet", 100.0f);
+			fx::set_by_label (s, actual, 0, "time", 320.0f);
+			fx::set_by_label (s, actual, 0, "feedback", 28.0f);
+			fx::set_by_label (s, actual, 0, "lpf", 4500.0f);
+		}
+	}
+
+	int send_idx = -1;
+	const std::vector<fx::SendInfo> cur = fx::sends (s, src_route);
+	for (auto const& si : cur) {
+		if (si.target == bus_name) { send_idx = (int) si.index; break; }
+	}
+	if (send_idx < 0) {
+		if (!fx::add_send (s, src_route, bus_name, false, err)) { return false; }
+		const std::vector<fx::SendInfo> after = fx::sends (s, src_route);
+		for (auto const& si : after) {
+			if (si.target == bus_name) { send_idx = (int) si.index; break; }
+		}
+	}
+	if (send_idx >= 0) {
+		fx::set_send_enabled (s, src_route, (unsigned) send_idx, true);
+		fx::set_send_gain (s, src_route, (unsigned) send_idx, send_db);
+	}
+	return send_idx >= 0;
+}
+
+} // namespace
+
+Gtk::Widget*
+MainWindow::build_voice_tab ()
+{
+	Gtk::Box* b = box (Gtk::ORIENTATION_VERTICAL, 8, 10);
+
+	Gtk::Box* top = box (Gtk::ORIENTATION_HORIZONTAL, 8);
+	top->pack_start (*strong ("VOZ · CADEIA VOCAL"), false, false, 0);
+
+	_voice_route = combo ();
+	_voice_route->set_tooltip_text ("canal de voz selecionado para regular e processar");
+	_voice_route->signal_changed ().connect ([this] () {
+		if (_voice_guard) { return; }
+		_voice_route_name = (std::string) _voice_route->get_active_text ();
+		_voice_ab_active = false;
+		if (_voice_ab) { _voice_ab->set_label ("A/B"); }
+		if (_voice_rack) { fx_rack_set_route (_voice_rack, _voice_route_name); }
+		refresh_voice ();
+	});
+	top->pack_start (*_voice_route, false, false, 0);
+
+	_voice_preset = combo ();
+	_voice_preset->append ("Vocal Limpo (EQ + Comp)");
+	_voice_preset->append ("Vocal Metal / Agressivo (Gate + EQ + Comp + Reverb)");
+	_voice_preset->append ("Vocal Presença / Cut-Through (Gate + EQ + Comp)");
+	_voice_preset->append ("Vocal Ambiente (EQ + Comp + Reverb + Delay)");
+	_voice_preset->set_active (1);
+	_voice_preset->set_tooltip_text ("cadeia real de plugins ACE para o canal de voz");
+	top->pack_start (*_voice_preset, false, false, 0);
+
+	Gtk::Button* apply_btn = tool ("APLICAR CADEIA", "accent");
+	apply_btn->set_tooltip_text ("insere/ajusta Gate, EQ, Compressor e Sends reais na rota escolhida");
+	apply_btn->signal_clicked ().connect ([this] () {
+		const int kind = _voice_preset ? _voice_preset->get_active_row_number () : 0;
+		apply_voice_preset (kind < 0 ? 0 : kind);
+	});
+	top->pack_start (*apply_btn, false, false, 0);
+
+	_voice_ab = tool ("A/B");
+	_voice_ab->set_tooltip_text ("alterna entre a cadeia processada (A) e bypass temporário (B)");
+	_voice_ab->signal_clicked ().connect ([this] () {
+		if (!_daw->attached () || _voice_route_name.empty ()) { return; }
+		ARDOUR::Session* s = _engine->session ();
+		const std::vector<fx::Slot> slots = fx::list (s, _voice_route_name);
+		if (slots.empty ()) { set_status ("canal sem efeitos para A/B.", true); return; }
+		if (!_voice_ab_active || _voice_ab_route != _voice_route_name) {
+			_voice_ab_route = _voice_route_name;
+			_voice_ab_states.clear ();
+			for (size_t i = 0; i < slots.size (); ++i) {
+				_voice_ab_states.push_back (slots[i].enabled);
+				fx::bypass (s, _voice_route_name, (unsigned) i, false);
+			}
+			_voice_ab_active = true;
+			_voice_ab->set_label ("B (REF)");
+			set_status ("VOZ A/B: referência sem efeitos.");
+		} else {
+			for (size_t i = 0; i < slots.size (); ++i) {
+				const bool en = (i < _voice_ab_states.size ()) ? _voice_ab_states[i] : true;
+				fx::bypass (s, _voice_route_name, (unsigned) i, en);
+			}
+			_voice_ab_active = false;
+			_voice_ab->set_label ("A (PROC)");
+			set_status ("VOZ A/B: cadeia processada restaurada.");
+		}
+		if (_voice_rack) { fx_rack_refresh (_voice_rack); }
+		refresh_voice ();
+		refresh_mixer ();
+	});
+	top->pack_start (*_voice_ab, false, false, 0);
+
+	_voice_bypass = tool_toggle ("LIGADO");
+	_voice_bypass->set_active (true);
+	_voice_bypass->set_tooltip_text ("liga/desliga todos os inserts do canal de voz (texto além da cor)");
+	_voice_bypass->signal_toggled ().connect ([this] () {
+		if (_voice_guard || !_daw->attached () || _voice_route_name.empty ()) { return; }
+		const bool active = _voice_bypass->get_active ();
+		ARDOUR::Session* s = _engine->session ();
+		const std::vector<fx::Slot> slots = fx::list (s, _voice_route_name);
+		for (size_t i = 0; i < slots.size (); ++i) {
+			fx::bypass (s, _voice_route_name, (unsigned) i, active);
+		}
+		_voice_bypass->set_label (active ? "LIGADO" : "BYPASS");
+		_voice_ab_active = false;
+		if (_voice_ab) { _voice_ab->set_label ("A/B"); }
+		if (_voice_rack) { fx_rack_refresh (_voice_rack); }
+		refresh_voice ();
+		refresh_mixer ();
+	});
+	top->pack_start (*_voice_bypass, false, false, 0);
+
+	Gtk::Button* to_fx = tool ("ABRIR EM FX →");
+	to_fx->set_tooltip_text ("abre este mesmo canal na aba FX para edição completa");
+	to_fx->signal_clicked ().connect ([this] () {
+		open_fx_panel (_voice_route_name, _voice_rack ? fx_rack_selected_plugin (_voice_rack) : -1, false);
+	});
+	top->pack_start (*to_fx, false, false, 0);
+	b->pack_start (*top, false, false, 0);
+
+	/* Macros vocais ligadas a parâmetros reais dos plugins ACE */
+	Gtk::Box* macros = box (Gtk::ORIENTATION_HORIZONTAL, 6);
+	macros->pack_start (*label ("MACROS REAIS", "spook-ruler"), false, false, 0);
+	struct MacroDef { const char* lbl; const char* tip; int kind; };
+	static const MacroDef kMacros[] = {
+		{ "+ BRILHO (3k)", "aumenta +1.5 dB em 3.2 kHz no EQ", 0 },
+		{ "- LAMA (300Hz)", "corta -1.5 dB em 280-300 Hz no EQ", 1 },
+		{ "+ CORPO (160Hz)", "aumenta +1.5 dB nos graves médios do EQ", 2 },
+		{ "+ PUNCH (COMP)", "reduz threshold (-2 dB) e ajusta makeup (+1 dB) no compressor", 3 },
+		{ "+ GATE", "sobe threshold (+3 dB) no expander/gate", 4 },
+		{ "+ ESPAÇO", "aumenta send para FX Reverb (+2 dB)", 5 },
+	};
+	for (const MacroDef& md : kMacros) {
+		Gtk::Button* mb = tool (md.lbl);
+		mb->set_tooltip_text (md.tip);
+		const int k = md.kind;
+		mb->signal_clicked ().connect ([this, k] () { apply_voice_macro (k); });
+		macros->pack_start (*mb, false, false, 0);
+	}
+	b->pack_start (*macros, false, false, 0);
+
+	_voice_chain = box (Gtk::ORIENTATION_HORIZONTAL, 6);
+	b->pack_start (*_voice_chain, false, false, 0);
+
+	_voice_state = dim ("abra uma sessão (aba PROJETO) e selecione um canal de voz.");
+	b->pack_start (*_voice_state, false, false, 0);
+
+	_voice_rack = make_fx_rack (_engine->session (), "");
+	Gtk::Widget* rw = fx_rack_widget (_voice_rack);
+	rw->set_vexpand (true);
+	rw->set_hexpand (true);
+	b->pack_start (*rw, true, true, 0);
+
+	return b;
+}
+
+void
+MainWindow::refresh_voice ()
+{
+	if (!_voice_route || !_voice_chain || !_voice_state) { return; }
+
+	ARDOUR::Session* sess = _daw->attached () ? _engine->session () : nullptr;
+	if (_voice_rack && _voice_last_sess != sess) {
+		_voice_last_sess = sess;
+		fx_rack_set_session (_voice_rack, sess);
+	}
+
+	if (!_daw->attached () || !sess) {
+		_voice_guard = true;
+		_voice_route->remove_all ();
+		_voice_route_name.clear ();
+		_voice_guard = false;
+		clear (*_voice_chain);
+		_voice_chain->pack_start (*dim ("(sem sessão aberta)"), false, false, 0);
+		_voice_chain->show_all ();
+		_voice_state->set_text ("abra uma sessão (aba PROJETO) para configurar a cadeia vocal.");
+		return;
+	}
+
+	const std::vector<RouteStrip> ss = _daw->strips ();
+	std::vector<std::string> candidates;
+	std::string preferred;
+	for (auto const& st : ss) {
+		if (st.is_master) { continue; }
+		candidates.push_back (st.name);
+		const std::string low = minusculas (st.name);
+		if (preferred.empty () && (low.find ("voz") != std::string::npos || low.find ("vocal") != std::string::npos)) {
+			preferred = st.name;
+		}
+	}
+	if (preferred.empty () && !candidates.empty ()) { preferred = candidates[0]; }
+
+	bool found_cur = false;
+	for (auto const& c : candidates) {
+		if (c == _voice_route_name) { found_cur = true; break; }
+	}
+	if (!found_cur) { _voice_route_name = preferred; }
+
+	_voice_guard = true;
+	_voice_route->remove_all ();
+	int active_idx = -1;
+	for (size_t i = 0; i < candidates.size (); ++i) {
+		_voice_route->append (candidates[i]);
+		if (candidates[i] == _voice_route_name) { active_idx = (int) i; }
+	}
+	if (active_idx >= 0) { _voice_route->set_active (active_idx); }
+	_voice_guard = false;
+
+	if (_voice_rack) {
+		if (fx_rack_route (_voice_rack) != _voice_route_name) {
+			fx_rack_set_route (_voice_rack, _voice_route_name);
+		}
+	}
+
+	clear (*_voice_chain);
+	const std::vector<fx::Slot> slots = _voice_route_name.empty ()
+	                                  ? std::vector<fx::Slot> ()
+	                                  : fx::list (sess, _voice_route_name);
+	bool any_on = false;
+	if (slots.empty ()) {
+		_voice_chain->pack_start (*dim ("Cadeia vazia — use APLICAR CADEIA ou adicione um plugin no painel abaixo."), false, false, 0);
+	} else {
+		_voice_chain->pack_start (*label ("CADEIA", "spook-ruler"), false, false, 0);
+		for (size_t i = 0; i < slots.size (); ++i) {
+			if (slots[i].enabled) { any_on = true; }
+			Gtk::Button* sb = tool (slots[i].name + (slots[i].enabled ? "" : " (bypass)"));
+			sb->set_tooltip_text ("selecionar este plugin no painel de regulagem abaixo");
+			const int pi = (int) i;
+			sb->signal_clicked ().connect ([this, pi] () {
+				if (_voice_rack) { fx_rack_select_plugin (_voice_rack, pi); }
+			});
+			_voice_chain->pack_start (*sb, false, false, 0);
+		}
+	}
+	_voice_chain->show_all ();
+
+	_voice_guard = true;
+	if (_voice_bypass) {
+		const bool all_on = !slots.empty () && any_on;
+		_voice_bypass->set_active (all_on);
+		_voice_bypass->set_label (all_on ? "LIGADO" : "BYPASS");
+	}
+	_voice_guard = false;
+
+	const std::vector<fx::SendInfo> snds = _voice_route_name.empty ()
+	                                     ? std::vector<fx::SendInfo> ()
+	                                     : fx::sends (sess, _voice_route_name);
+	_voice_state->set_text ("Canal: " + (_voice_route_name.empty () ? std::string ("—") : _voice_route_name)
+	                        + " · " + std::to_string (slots.size ()) + " insert(s) · "
+	                        + std::to_string (snds.size ()) + " send(s)");
+}
+
+void
+MainWindow::apply_voice_preset (int kind)
+{
+	if (!_daw->attached () || !_engine->session ()) {
+		set_status ("abra uma sessão primeiro (aba PROJETO).", true);
+		return;
+	}
+	if (_voice_route_name.empty ()) {
+		set_status ("crie ou selecione uma trilha para aplicar a cadeia vocal.", true);
+		return;
+	}
+
+	ARDOUR::Session* s = _engine->session ();
+	const std::string r = _voice_route_name;
+	std::string err;
+	int exp_slot = -1, eq_slot = -1, comp_slot = -1;
+
+	if (kind == 1 || kind == 2) {
+		if (!ensure_route_plugin (s, r, "exp", "urn:ardour:a-exp", exp_slot, err)) {
+			set_status ("Gate/Exp: " + err, true);
+			return;
+		}
+		fx::bypass (s, r, (unsigned) exp_slot, true);
+	}
+	if (!ensure_route_plugin (s, r, "eq", "urn:ardour:a-eq", eq_slot, err)) {
+		set_status ("EQ: " + err, true);
+		return;
+	}
+	fx::bypass (s, r, (unsigned) eq_slot, true);
+
+	if (!ensure_route_plugin (s, r, "comp", "urn:ardour:a-comp", comp_slot, err)) {
+		set_status ("Comp: " + err, true);
+		return;
+	}
+	fx::bypass (s, r, (unsigned) comp_slot, true);
+
+	if (kind == 0) {
+		/* Vocal Limpo */
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency l", 95.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain l", -9.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 1", 280.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 1", -2.5f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "bandwidth 1", 1.2f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 3", 3200.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 3", 2.5f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "bandwidth 3", 1.2f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency h", 10000.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain h", 1.5f);
+
+		fx::set_by_label (s, r, (unsigned) comp_slot, "threshold", -18.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "ratio", 3.5f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "attack", 12.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "release", 90.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "knee", 3.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "makeup", 2.0f);
+	} else if (kind == 1) {
+		/* Vocal Metal / Agressivo */
+		fx::set_by_label (s, r, (unsigned) exp_slot, "threshold", -42.0f);
+		fx::set_by_label (s, r, (unsigned) exp_slot, "ratio", 4.0f);
+		fx::set_by_label (s, r, (unsigned) exp_slot, "attack", 1.5f);
+		fx::set_by_label (s, r, (unsigned) exp_slot, "release", 120.0f);
+		fx::set_by_label (s, r, (unsigned) exp_slot, "knee", 2.0f);
+
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency l", 110.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain l", -12.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 1", 260.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 1", -3.5f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "bandwidth 1", 1.3f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 2", 1400.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 2", 2.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "bandwidth 2", 1.1f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 3", 3500.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 3", 4.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "bandwidth 3", 1.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency h", 9500.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain h", 2.0f);
+
+		fx::set_by_label (s, r, (unsigned) comp_slot, "threshold", -22.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "ratio", 6.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "attack", 4.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "release", 65.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "knee", 2.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "makeup", 4.5f);
+
+		ensure_aux_bus_send (_daw.get (), s, r, "FX Reverb", "urn:ardour:a-reverb", -16.0, err);
+	} else if (kind == 2) {
+		/* Vocal Presença / Cut-Through */
+		fx::set_by_label (s, r, (unsigned) exp_slot, "threshold", -46.0f);
+		fx::set_by_label (s, r, (unsigned) exp_slot, "ratio", 3.0f);
+		fx::set_by_label (s, r, (unsigned) exp_slot, "attack", 2.0f);
+		fx::set_by_label (s, r, (unsigned) exp_slot, "release", 150.0f);
+
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency l", 100.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain l", -10.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 1", 320.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 1", -3.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 3", 2800.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 3", 3.5f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 4", 5500.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 4", 2.5f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency h", 11000.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain h", 2.0f);
+
+		fx::set_by_label (s, r, (unsigned) comp_slot, "threshold", -20.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "ratio", 4.5f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "attack", 6.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "release", 80.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "knee", 2.5f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "makeup", 3.0f);
+	} else {
+		/* Vocal Ambiente */
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency l", 95.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain l", -8.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 1", 250.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 1", -2.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency 3", 3000.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain 3", 2.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "frequency h", 10000.0f);
+		fx::set_by_label (s, r, (unsigned) eq_slot, "gain h", 2.5f);
+
+		fx::set_by_label (s, r, (unsigned) comp_slot, "threshold", -18.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "ratio", 3.5f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "attack", 10.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "release", 110.0f);
+		fx::set_by_label (s, r, (unsigned) comp_slot, "makeup", 2.0f);
+
+		ensure_aux_bus_send (_daw.get (), s, r, "FX Reverb", "urn:ardour:a-reverb", -11.0, err);
+		ensure_aux_bus_send (_daw.get (), s, r, "FX Delay", "urn:ardour:a-delay", -15.0, err);
+	}
+
+	_voice_ab_active = false;
+	if (_voice_ab) { _voice_ab->set_label ("A/B"); }
+	if (_voice_rack) {
+		fx_rack_refresh (_voice_rack);
+		if (eq_slot >= 0) { fx_rack_select_plugin (_voice_rack, eq_slot); }
+	}
+	refresh_voice ();
+	refresh_fx ();
+	refresh_mixer ();
+	refresh_routes ();
+	set_status ("cadeia vocal aplicada em \"" + r + "\".");
+}
+
+void
+MainWindow::apply_voice_macro (int kind)
+{
+	if (!_daw->attached () || !_engine->session () || _voice_route_name.empty ()) {
+		set_status ("abra uma sessão e selecione um canal de voz primeiro.", true);
+		return;
+	}
+	ARDOUR::Session* s = _engine->session ();
+	const std::string r = _voice_route_name;
+	std::string err;
+	int slot = -1;
+	bool ok = false;
+
+	if (kind == 0) {
+		if (ensure_route_plugin (s, r, "eq", "urn:ardour:a-eq", slot, err)) {
+			ok = fx::adjust_by_label (s, r, (unsigned) slot, "gain 3", 1.5f);
+		}
+	} else if (kind == 1) {
+		if (ensure_route_plugin (s, r, "eq", "urn:ardour:a-eq", slot, err)) {
+			ok = fx::adjust_by_label (s, r, (unsigned) slot, "gain 1", -1.5f);
+		}
+	} else if (kind == 2) {
+		if (ensure_route_plugin (s, r, "eq", "urn:ardour:a-eq", slot, err)) {
+			ok = fx::adjust_by_label (s, r, (unsigned) slot, "gain l", 1.5f);
+		}
+	} else if (kind == 3) {
+		if (ensure_route_plugin (s, r, "comp", "urn:ardour:a-comp", slot, err)) {
+			ok = fx::adjust_by_label (s, r, (unsigned) slot, "threshold", -2.0f);
+			fx::adjust_by_label (s, r, (unsigned) slot, "makeup", 1.0f);
+		}
+	} else if (kind == 4) {
+		if (ensure_route_plugin (s, r, "exp", "urn:ardour:a-exp", slot, err)) {
+			ok = fx::adjust_by_label (s, r, (unsigned) slot, "threshold", 3.0f);
+		}
+	} else if (kind == 5) {
+		const std::vector<fx::SendInfo> snds = fx::sends (s, r);
+		int rev_idx = -1;
+		double cur_db = -18.0;
+		for (auto const& si : snds) {
+			if (minusculas (si.target).find ("reverb") != std::string::npos) {
+				rev_idx = (int) si.index;
+				cur_db = si.gain_db;
+				break;
+			}
+		}
+		if (rev_idx < 0) {
+			ok = ensure_aux_bus_send (_daw.get (), s, r, "FX Reverb", "urn:ardour:a-reverb", -14.0, err);
+		} else {
+			fx::set_send_enabled (s, r, (unsigned) rev_idx, true);
+			ok = fx::set_send_gain (s, r, (unsigned) rev_idx, std::min (6.0, cur_db + 2.0));
+		}
+	}
+
+	if (!ok && !err.empty ()) { set_status (err, true); return; }
+	if (_voice_rack) {
+		fx_rack_refresh (_voice_rack);
+		if (slot >= 0) { fx_rack_select_plugin (_voice_rack, slot); }
+	}
+	refresh_voice ();
+	refresh_mixer ();
+	refresh_routes ();
+	set_status ("macro vocal aplicada em \"" + r + "\".");
+}
+
+Gtk::Widget*
+MainWindow::build_fx_tab ()
+{
+	Gtk::Box* b = box (Gtk::ORIENTATION_VERTICAL, 8, 10);
+
+	Gtk::Box* top = box (Gtk::ORIENTATION_HORIZONTAL, 8);
+	top->pack_start (*strong ("FX · INSERTS & SENDS"), false, false, 0);
+
+	_fx_route = combo ();
+	_fx_route->set_tooltip_text ("selecione o canal, bus ou master para editar inserts e sends");
+	_fx_route->signal_changed ().connect ([this] () {
+		if (_fx_guard) { return; }
+		_fx_route_name = (std::string) _fx_route->get_active_text ();
+		if (_fx_rack) { fx_rack_set_route (_fx_rack, _fx_route_name); }
+		refresh_fx ();
+	});
+	top->pack_start (*_fx_route, false, false, 0);
+
+	Gtk::Button* bus_rev = tool ("+ BUS REVERB");
+	bus_rev->set_tooltip_text ("cria um bus estéreo com ACE Reverb (100% wet) para receber sends");
+	bus_rev->signal_clicked ().connect ([this] () {
+		if (!_daw->attached ()) { set_status ("abra uma sessão primeiro.", true); return; }
+		const std::vector<std::string> made = _daw->new_audio_bus ("FX Reverb", 2);
+		if (made.empty ()) { set_status ("não foi possível criar o bus de reverb.", true); return; }
+		std::string err;
+		if (fx::add_at (_engine->session (), made[0], "urn:ardour:a-reverb", false, err)) {
+			fx::set_by_label (_engine->session (), made[0], 0, "blend", 1.0f);
+			fx::set_by_label (_engine->session (), made[0], 0, "room size", 0.72f);
+		}
+		_fx_route_name = made[0];
+		refresh_routes ();
+		refresh_mixer ();
+		refresh_fx ();
+		set_status ("bus auxiliar criado: " + made[0]);
+	});
+	top->pack_start (*bus_rev, false, false, 0);
+
+	Gtk::Button* bus_del = tool ("+ BUS DELAY");
+	bus_del->set_tooltip_text ("cria um bus estéreo com ACE Delay (100% wet) para receber sends");
+	bus_del->signal_clicked ().connect ([this] () {
+		if (!_daw->attached ()) { set_status ("abra uma sessão primeiro.", true); return; }
+		const std::vector<std::string> made = _daw->new_audio_bus ("FX Delay", 2);
+		if (made.empty ()) { set_status ("não foi possível criar o bus de delay.", true); return; }
+		std::string err;
+		if (fx::add_at (_engine->session (), made[0], "urn:ardour:a-delay", false, err)) {
+			fx::set_by_label (_engine->session (), made[0], 0, "dry/wet", 100.0f);
+			fx::set_by_label (_engine->session (), made[0], 0, "time", 320.0f);
+			fx::set_by_label (_engine->session (), made[0], 0, "feedback", 28.0f);
+			fx::set_by_label (_engine->session (), made[0], 0, "lpf", 4500.0f);
+		}
+		_fx_route_name = made[0];
+		refresh_routes ();
+		refresh_mixer ();
+		refresh_fx ();
+		set_status ("bus auxiliar criado: " + made[0]);
+	});
+	top->pack_start (*bus_del, false, false, 0);
+
+	Gtk::Button* to_mix = tool ("VOLTAR AO MIXER");
+	to_mix->signal_clicked ().connect ([this] () {
+		if (_nb) { _nb->set_current_page (kTabMixer); }
+	});
+	top->pack_start (*to_mix, false, false, 0);
+	b->pack_start (*top, false, false, 0);
+
+	_fx_state = dim ("abra uma sessão (aba PROJETO) e clique em + FX num canal ou escolha acima.");
+	b->pack_start (*_fx_state, false, false, 0);
+
+	_fx_rack = make_fx_rack (_engine->session (), "");
+	Gtk::Widget* rw = fx_rack_widget (_fx_rack);
+	rw->set_vexpand (true);
+	rw->set_hexpand (true);
+	b->pack_start (*rw, true, true, 0);
+
+	return b;
+}
+
+void
+MainWindow::refresh_fx ()
+{
+	if (!_fx_route || !_fx_state) { return; }
+
+	ARDOUR::Session* sess = _daw->attached () ? _engine->session () : nullptr;
+	if (_fx_rack && _fx_last_sess != sess) {
+		_fx_last_sess = sess;
+		fx_rack_set_session (_fx_rack, sess);
+	}
+
+	if (!_daw->attached () || !sess) {
+		_fx_guard = true;
+		_fx_route->remove_all ();
+		_fx_route_name.clear ();
+		_fx_guard = false;
+		_fx_state->set_text ("abra uma sessão (aba PROJETO) para editar inserts e sends.");
+		return;
+	}
+
+	const std::vector<std::string> names = _daw->route_names ();
+	bool found = false;
+	for (auto const& n : names) {
+		if (n == _fx_route_name) { found = true; break; }
+	}
+	if (!found) {
+		_fx_route_name = names.empty () ? std::string () : names[0];
+	}
+
+	_fx_guard = true;
+	_fx_route->remove_all ();
+	int active_idx = -1;
+	for (size_t i = 0; i < names.size (); ++i) {
+		_fx_route->append (names[i]);
+		if (names[i] == _fx_route_name) { active_idx = (int) i; }
+	}
+	if (active_idx >= 0) { _fx_route->set_active (active_idx); }
+	_fx_guard = false;
+
+	if (_fx_rack && fx_rack_route (_fx_rack) != _fx_route_name) {
+		fx_rack_set_route (_fx_rack, _fx_route_name);
+	}
+
+	const size_t nplug = _fx_route_name.empty () ? 0 : fx::list (sess, _fx_route_name).size ();
+	const size_t nsnd  = _fx_route_name.empty () ? 0 : fx::sends (sess, _fx_route_name).size ();
+	_fx_state->set_text ("Rota: " + (_fx_route_name.empty () ? std::string ("—") : _fx_route_name)
+	                     + " · " + std::to_string (nplug) + " insert(s) · "
+	                     + std::to_string (nsnd) + " send(s) · painel não-modal sincronizado com o mixer");
+}
+
+void
+MainWindow::open_fx_panel (std::string const& route, int plugin, bool voice)
+{
+	if (voice) {
+		_voice_route_name = route;
+		if (_nb) { _nb->set_current_page (kTabVoice); }
+		refresh_voice ();
+		if (_voice_rack) {
+			fx_rack_set_route (_voice_rack, _voice_route_name);
+			if (plugin >= 0) { fx_rack_select_plugin (_voice_rack, plugin); }
+		}
+	} else {
+		_fx_route_name = route;
+		if (_nb) { _nb->set_current_page (kTabFx); }
+		refresh_fx ();
+		if (_fx_rack) {
+			fx_rack_set_route (_fx_rack, _fx_route_name);
+			if (plugin >= 0) { fx_rack_select_plugin (_fx_rack, plugin); }
+		}
+	}
+}
+
+Gtk::Widget*
+MainWindow::build_master_tab ()
+{
+	Gtk::Box* b = box (Gtk::ORIENTATION_VERTICAL, 10, 12);
+
+	Gtk::Box* c1 = card ("MONITORAÇÃO DO MASTER");
+	Gtk::Box* meters = box (Gtk::ORIENTATION_HORIZONTAL, 16);
+	Gtk::Box* vu_box = box (Gtk::ORIENTATION_HORIZONTAL, 6);
+	vu_box->set_size_request (44, 170);
+	_master_meter[0] = Gtk::manage (new VuMeter);
+	_master_meter[1] = Gtk::manage (new VuMeter);
+	vu_box->pack_start (*_master_meter[0], false, false, 0);
+	vu_box->pack_start (*_master_meter[1], false, false, 0);
+	meters->pack_start (*vu_box, false, false, 0);
+
+	Gtk::Box* info = box (Gtk::ORIENTATION_VERTICAL, 6);
+	_master_peak = label ("Pico: — dBFS", "spook-strong");
+	_master_latency = label ("Latência total da cadeia: —", "spook-cyan");
+	_master_state = dim ("abra uma sessão para medir o bus master.");
+	info->pack_start (*_master_peak, false, false, 0);
+	info->pack_start (*_master_latency, false, false, 0);
+	info->pack_start (*_master_state, false, false, 0);
+
+	Gtk::Button* mfx = push ("ABRIR FX DO MASTER →", "cyan");
+	mfx->set_tooltip_text ("inserir ou regular EQ/Limiter no bus master na aba FX");
+	mfx->signal_clicked ().connect ([this] () {
+		if (!_daw->attached ()) { set_status ("abra uma sessão primeiro.", true); return; }
+		const std::string mn = _daw->master_name ();
+		if (!mn.empty ()) { open_fx_panel (mn, -1, false); }
+	});
+	info->pack_start (*mfx, false, false, 0);
+	meters->pack_start (*info, true, true, 0);
+	c1->pack_start (*meters, false, false, 0);
+	b->pack_start (*c1, false, false, 0);
+
+	Gtk::Box* c2 = card ("EXPORTAÇÃO FINAL (RENDER DO MASTER)");
+	Gtk::Box* ex_row = box (Gtk::ORIENTATION_HORIZONTAL, 8);
+	ex_row->pack_start (*strong ("Formato"), false, false, 0);
+	_export_fmt = combo ();
+	_export_fmt->set_tooltip_text ("formato do arquivo exportado do master");
+	_export_fmt->append ("WAV @ session-rate");
+	_export_fmt->append ("FLAC");
+	_export_fmt->append ("MP3");
+	_export_fmt->append ("Ogg/Vorbis");
+	_export_fmt->set_active (0);
+	ex_row->pack_start (*_export_fmt, false, false, 0);
+
+	Gtk::Button* bex = push ("EXPORTAR MASTER", "accent");
+	bex->set_tooltip_text ("exportar o mix do master no formato escolhido (faixa inteira da sessão)");
+	bex->signal_clicked ().connect (sigc::mem_fun (*this, &MainWindow::on_export_master));
+	ex_row->pack_start (*bex, false, false, 0);
+	c2->pack_start (*ex_row, false, false, 0);
+	c2->pack_start (*dim ("O arquivo é gravado na pasta export/ da sessão atual usando SimpleExport do libardour."), false, false, 0);
+	b->pack_start (*c2, false, false, 0);
+
+	b->pack_start (*Gtk::manage (new Gtk::Label ("")), true, true, 0);
+	return b;
+}
+
+void
+MainWindow::refresh_master ()
+{
+	if (!_master_peak || !_master_latency || !_master_state) { return; }
+	if (!_daw->attached ()) {
+		if (_master_meter[0]) { _master_meter[0]->set_levels (-120.0f, -120.0f); }
+		if (_master_meter[1]) { _master_meter[1]->set_levels (-120.0f, -120.0f); }
+		_master_peak->set_text ("Pico: — dBFS");
+		_master_latency->set_text ("Latência total da cadeia: —");
+		_master_state->set_text ("abra uma sessão (aba PROJETO) para monitorar e exportar o master.");
+		return;
+	}
+
+	const std::vector<RouteStrip> ss = _daw->strips ();
+	RouteStrip master;
+	bool has_master = false;
+	for (auto const& st : ss) {
+		if (st.is_master) { master = st; has_master = true; break; }
+	}
+	if (has_master) {
+		if (_master_meter[0]) { _master_meter[0]->set_levels (master.peak[0], master.peak[0]); }
+		if (_master_meter[1]) { _master_meter[1]->set_levels (master.peak[1], master.peak[1]); }
+		char buf[96];
+		if (master.peak[0] <= -120.0f && master.peak[1] <= -120.0f) {
+			std::snprintf (buf, sizeof (buf), "Pico L/R: silêncio · Fader %+.1f dB", master.gain_db);
+		} else {
+			std::snprintf (buf, sizeof (buf), "Pico L/R: %.1f / %.1f dBFS · Fader %+.1f dB",
+			               master.peak[0], master.peak[1], master.gain_db);
+		}
+		_master_peak->set_text (buf);
+
+		const long long lat = _daw->master_latency_samples ();
+		double sr = _engine && _engine->session_open () ? _engine->session_sample_rate () : 48000.0;
+		if (sr < 1.0) { sr = 48000.0; }
+		const double ms = (double) lat * 1000.0 / sr;
+		std::snprintf (buf, sizeof (buf), "Latência total da cadeia: %lld amostras (%.1f ms)", lat, ms);
+		_master_latency->set_text (buf);
+		_master_state->set_text ("Master ativo: " + master.name + " · "
+		                          + std::to_string (master.plugins.size ()) + " plugin(s) inserido(s)");
+	} else {
+		_master_state->set_text ("bus master indisponível.");
 	}
 }
 
@@ -2529,6 +3354,7 @@ MainWindow::on_undo ()
 	if (!_daw->attached ()) { set_status ("abra uma sessão primeiro.", true); return; }
 	_daw->undo ();
 	refresh_routes (); refresh_markers (); refresh_mixer ();
+	refresh_voice (); refresh_fx (); refresh_master ();
 	set_status ("desfeito.");
 }
 
@@ -2538,6 +3364,7 @@ MainWindow::on_redo ()
 	if (!_daw->attached ()) { set_status ("abra uma sessão primeiro.", true); return; }
 	_daw->redo ();
 	refresh_routes (); refresh_markers (); refresh_mixer ();
+	refresh_voice (); refresh_fx (); refresh_master ();
 	set_status ("refeito.");
 }
 
@@ -2586,7 +3413,7 @@ MainWindow::on_key_press (GdkEventKey* event)
 		/* Logic/Studio One: F2 leva direto à Track List, onde todo nome é
 		 * um campo editável. Sem seleção implícita para nunca renomear a faixa
 		 * errada por acidente. */
-		_nb->set_current_page (2);
+		_nb->set_current_page (kTabSession);
 		set_status ("Track List aberta — clique no nome da trilha e aperte Enter.");
 		return true;
 	}
@@ -2609,7 +3436,7 @@ MainWindow::on_key_press (GdkEventKey* event)
 		/* Delete age conforme a seleção: com um clip selecionado no Arranjo
 		 * apaga o CLIP; fora disso, o marcador no cursor (comportamento
 		 * anterior). Antes apagava o marcador mesmo com o clip em foco. */
-		if (_nb && _nb->get_current_page () == 1 && !_arrange_selected_id.empty ()) { on_arranger_clip_delete (); }
+		if (_nb && _nb->get_current_page () == kTabArrange && !_arrange_selected_id.empty ()) { on_arranger_clip_delete (); }
 		else { on_marker_remove (); }
 		return true;
 	case GDK_KEY_r: case GDK_KEY_R: on_transport_rec (); return true;
@@ -2644,15 +3471,15 @@ MainWindow::do_action (std::string const& id)
 	else if (id == "Edit/Undo")            { on_undo (); }
 	else if (id == "Edit/Redo")            { on_redo (); }
 	else if (id == "Session/Save")         { on_save (); }
-	else if (id == "Session/Open")         { _nb->set_current_page (2); }
-	else if (id == "Arrange/Open")          { _nb->set_current_page (1); }
+	else if (id == "Session/Open")         { _nb->set_current_page (kTabSession); }
+	else if (id == "Arrange/Open")          { _nb->set_current_page (kTabArrange); }
 	else if (id == "Arrange/AddSection")    { on_arranger_add (); }
 	else if (id == "Arrange/AddMidiClip")   { on_arranger_midi_clip (); }
 	else if (id == "Arrange/OpenPianoRoll")  { on_piano_roll_open (); }
 	else if (id == "Arrange/ImportAudio")    { on_arranger_import_audio (); }
 	else if (id == "Track/NewAudio")       { on_track_new (); }
 	else if (id == "Track/NewMidi")        { on_track_new_midi (); }
-	else if (id == "Track/Rename")         { _nb->set_current_page (2); set_status ("edite o nome na Track List e aperte Enter."); }
+	else if (id == "Track/Rename")         { _nb->set_current_page (kTabSession); set_status ("edite o nome na Track List e aperte Enter."); }
 	else if (id == "Track/RemoveLast")     { on_track_remove (); }
 	else if (id == "Mixer/ArmAll")         { if (_daw->attached ()) { _daw->arm_all (true);  refresh_mixer (); } }
 	else if (id == "Mixer/DisarmAll")      { if (_daw->attached ()) { _daw->arm_all (false); refresh_mixer (); } }
@@ -2668,7 +3495,7 @@ MainWindow::do_action (std::string const& id)
 	else if (id == "Engine/Stop")          { on_stop (); }
 	else if (id == "Plugins/Cache")        { on_plugins_cache (); }
 	else if (id == "Plugins/FullScan")     { on_plugins_full (); }
-	else if (id == "View/Log")             { _nb->set_current_page (7); }
+	else if (id == "View/Log")             { _nb->set_current_page (kTabLog); }
 	else { set_status ("ação desconhecida: " + id, true); }
 }
 
@@ -2976,37 +3803,46 @@ MainWindow::on_switch_page (Gtk::Widget* page, guint page_num)
 {
 	(void) page;
 
-	switch (page_num) {
-	case 0:                                   /* MIXER */
-		refresh_mixer ();
-		break;
-	case 1:                                   /* ARRANJO */
+	switch ((int) page_num) {
+	case kTabArrange:                         /* ARRANJO */
 		refresh_arrange ();
 		/* Foco no canvas, não no campo "Intro": senão Espaço, R, L e M
 		 * vão para o texto em vez de controlar o transporte. Idle porque
 		 * durante o switch-page a página ainda não está mapeada. */
 		if (_arrange_canvas) {
 			Glib::signal_idle ().connect_once ([this] () {
-				if (_arrange_canvas && _nb && _nb->get_current_page () == 1) { _arrange_canvas->grab_focus (); }
+				if (_arrange_canvas && _nb && _nb->get_current_page () == kTabArrange) { _arrange_canvas->grab_focus (); }
 			});
 		}
 		break;
-	case 2:                                   /* SESSÃO */
+	case kTabMixer:                           /* MIXER */
+		refresh_mixer ();
+		break;
+	case kTabVoice:                           /* VOZ */
+		refresh_voice ();
+		break;
+	case kTabFx:                              /* FX */
+		refresh_fx ();
+		break;
+	case kTabMaster:                          /* MASTER */
+		refresh_master ();
+		break;
+	case kTabSession:                         /* PROJETO */
 		refresh_routes ();
 		refresh_markers ();
 		break;
-	case 3:                                   /* AÇÕES */
+	case kTabActions:                         /* AÇÕES */
 		if (_actions_filter_model) { _actions_filter_model->refilter (); }
 		break;
-	case 4:                                   /* ENGINE */
+	case kTabEngine:                          /* ENGINE */
 		refresh_device_cards ();
 		break;
-	case 5:                                   /* SCARLETT */
+	case kTabScarlett:                        /* SCARLETT */
 		if (_card_combo && _card_combo->get_active_row_number () < 0 && _ctls.empty ()) {
 			on_scarlett_scan ();
 		}
 		break;
-	case 6:                                   /* PLUGINS */
+	case kTabPlugins:                         /* PLUGINS */
 		if (_plugins && plugin_list ().empty ()) { on_plugins_cache (); }
 		break;
 	default:
@@ -3039,6 +3875,9 @@ MainWindow::on_stop ()
 	_engine_state->set_text ("parado.");
 	set_status ("motor parado.");
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	refresh_transport ();
 	update_engine_visuals ();
 }
@@ -3120,18 +3959,7 @@ MainWindow::build_session_tab ()
 	_marker_count = dim ("—");
 	cm->pack_start (*_marker_count, false, false, 0);
 	_marker_box = box (Gtk::ORIENTATION_VERTICAL, 0);
-
-	/* Analisador de FFT */
-	SpectrumView* spectrum_view = new SpectrumView ();
-
-
-	/* Medidor LUFS/True Peak/RMS */
-	MeterView* meter_view = new MeterView ();
-
 	cm->pack_start (*scrolled (*_marker_box), true, true, 0);
-	/* Seletor de arquivo IR/NAM */
-	FileSelector* file_selector = new FileSelector ("Selecionar IR/NAM", "import");
-	
 	b->pack_start (*cm, true, true, 0);
 
 	/* rotas como "channel strip" horizontal (nome + índice) */
@@ -3161,6 +3989,9 @@ MainWindow::on_session_open ()
 		refresh_routes ();
 		refresh_markers ();
 		refresh_mixer ();
+		refresh_voice ();
+		refresh_fx ();
+		refresh_master ();
 		refresh_transport ();
 		_sess_state->set_text ("nenhuma sessão aberta.");
 		update_engine_visuals ();
@@ -3173,6 +4004,9 @@ MainWindow::on_session_open ()
 	refresh_routes ();
 	refresh_markers ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	refresh_transport ();
 	set_status ("sessão aberta — transporte e mixer liberados.");
 	update_engine_visuals ();
@@ -3187,6 +4021,9 @@ MainWindow::on_session_close ()
 	refresh_routes ();
 	refresh_markers ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	refresh_transport ();
 	set_status ("sessão fechada.");
 	update_engine_visuals ();
@@ -3200,6 +4037,9 @@ MainWindow::on_track_new ()
 	sync_daw ();
 	refresh_routes ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	refresh_transport ();
 	set_status ("trilhas de áudio criadas: " + std::to_string ((long) made.size ()));
 }
@@ -3228,7 +4068,11 @@ MainWindow::on_template_metal ()
 	if (names.empty ()) { set_status ("falha ao criar Voz", true); return; }
 	if (!fx::add (_engine->session (), "Voz", "urn:ardour:a-comp", err)) { set_status (err, true); }
 	if (!fx::add (_engine->session (), "Voz", "urn:ardour:a-eq", err)) { set_status (err, true); }
+	refresh_routes ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	set_status ("template metal criado: Bateria, Guitarra, Baixo, Voz.");
 }
 
@@ -3241,6 +4085,9 @@ MainWindow::on_track_new_midi ()
 	const std::vector<std::string> made = _daw->new_midi_track (n);
 	refresh_routes ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	refresh_transport ();
 	set_status (made.empty () ? std::string ("não deu para criar a trilha MIDI.")
 	                          : ("trilha MIDI criada: " + made[0]));
@@ -3260,6 +4107,9 @@ MainWindow::on_route_rename (int idx, Gtk::Entry* input)
 	}
 	refresh_routes ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	set_status ("trilha renomeada para \"" + pedido + "\".");
 }
 
@@ -3271,6 +4121,9 @@ MainWindow::on_route_duplicate (int idx)
 	if (!_daw->duplicate_route (idx, err)) { set_status ("não duplicou: " + err, true); return; }
 	refresh_routes ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	set_status ("trilha duplicada — conteúdo não é copiado nesta fase; mix e propriedades sim.");
 }
 
@@ -3307,6 +4160,9 @@ MainWindow::on_track_remove ()
 	if (!_daw->remove_route (alvo, err)) { set_status (err, true); return; }
 	refresh_routes ();
 	refresh_mixer ();
+	refresh_voice ();
+	refresh_fx ();
+	refresh_master ();
 	refresh_transport ();
 	set_status ("rota removida: " + nm);
 }
@@ -3892,7 +4748,7 @@ bool
 MainWindow::update_meters ()
 {
 	if (_meter_bars.empty () || !_mixer || !_mixer->is_open ()) { return true; }
-	if (_nb && _nb->get_current_page () != 5) { return true; }
+	if (_nb && _nb->get_current_page () != kTabScarlett) { return true; }
 
 	std::vector<long> v;
 	std::string err;
@@ -4105,11 +4961,13 @@ MainWindow::on_tick ()
 	if (_eng_mem_bar) { _eng_mem_bar->set_value (mp); }
 	if (_eng_mem_val) { _eng_mem_val->set_text (mtxt); }
 
-	/* DAW: LCD do transporte e medidores do mixer (o mixer só na aba visível) */
+	/* DAW: LCD do transporte e medidores do mixer/master (só na aba visível) */
 	if (_daw->attached ()) {
 		refresh_transport ();
-		if (_nb && _nb->get_current_page () == 0) { refresh_mixer (); }
-		if (_nb && _nb->get_current_page () == 1) { refresh_arrange (); }
+		const int pg = _nb ? _nb->get_current_page () : -1;
+		if (pg == kTabMixer)  { refresh_mixer (); }
+		if (pg == kTabArrange) { refresh_arrange (); }
+		if (pg == kTabMaster) { refresh_master (); }
 	}
 
 	/* Autosave: salva o estado quando a sessão está sujeita a dirty e o

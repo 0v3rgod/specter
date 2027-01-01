@@ -8,7 +8,8 @@
  *   · LISTA DE AÇÕES pesquisável (a "action list" do Reaper)
  *   · abas estilo console, marcadores/regiões, medidor de CPU, barra de status
  *
- * Abas: MIXER · SESSÃO · AÇÕES · ENGINE · SCARLETT · PLUGINS · LOG
+ * Abas: ARRANJO · MIXER · VOZ · FX · MASTER · PROJETO · AÇÕES · ENGINE ·
+ * SCARLETT · PLUGINS · LOG
  *
  * POR QUE GTK3 E NAO GTK4 (medido, nao chute)
  *   O libardour instalado foi construido contra glibmm-2.4 + sigc++-2.0.
@@ -45,6 +46,8 @@
 #include "core/engine.h"
 #include "core/scarlett.h"
 
+namespace ARDOUR { class Session; }
+
 namespace spook {
 
 /* Medidor VU desenhado com cairo (verde/amarelo/vermelho + pico). Definido no
@@ -52,6 +55,7 @@ namespace spook {
  * quem só quer a janela. */
 class VuMeter;
 class Knob;
+class FxRack;
 
 class MainWindow : public Gtk::Window {
   public:
@@ -72,6 +76,9 @@ class MainWindow : public Gtk::Window {
 	Gtk::Widget* build_transport ();
 	Gtk::Widget* build_mixer_tab ();
 	Gtk::Widget* build_arrange_tab ();
+	Gtk::Widget* build_voice_tab ();
+	Gtk::Widget* build_fx_tab ();
+	Gtk::Widget* build_master_tab ();
 	Gtk::Widget* build_session_tab ();
 	Gtk::Widget* build_actions_tab ();
 	Gtk::Widget* build_engine_tab ();
@@ -102,6 +109,12 @@ class MainWindow : public Gtk::Window {
 	void on_route_color (int idx, Gdk::RGBA const& color);
 	void on_track_input (int idx, Gtk::ComboBoxText* combo);
 	void on_add_plugin (int idx);
+	void open_fx_panel (std::string const& route, int plugin = -1, bool voice = false);
+	void refresh_voice ();
+	void refresh_fx ();
+	void refresh_master ();
+	void apply_voice_preset (int kind);
+	void apply_voice_macro (int kind);
 	bool add_plugin (int idx, std::string const& uid, std::string& err);
 	void on_track_monitor (int idx);
 	void on_export_master ();
@@ -241,6 +254,7 @@ void on_lyric ();
 		Gtk::ToggleButton* arm  = nullptr;
 		Gtk::ComboBoxText* input = nullptr; /* entrada física (áudio) */
 		Gtk::Button* mon = nullptr;         /* ciclo Auto/In/Disk */
+		Gtk::Label* sends_lbl = nullptr;    /* resumo compacto de sends */
 		int monitor = 0;
 		double touched = 0.0;      /* g_get_monotonic_time() do último toque */
 	};
@@ -256,6 +270,35 @@ void on_lyric ();
 	 * set_active() emite "toggled" -> on_loop() -> alterna -> set_active()…
 	 * num laço infinito que estoura o pool do PBD (POOL OUT OF MEMORY). */
 	bool _toggle_guard = false;
+
+	/* VOZ: cadeia contextual não-modal (mesmo painel usado na aba FX). */
+	Gtk::ComboBoxText* _voice_route = nullptr;
+	Gtk::ComboBoxText* _voice_preset = nullptr;
+	Gtk::ToggleButton* _voice_bypass = nullptr;
+	Gtk::Button*       _voice_ab = nullptr;
+	Gtk::Box*          _voice_chain = nullptr;
+	Gtk::Label*        _voice_state = nullptr;
+	FxRack*            _voice_rack = nullptr;
+	ARDOUR::Session*   _voice_last_sess = nullptr;
+	std::string        _voice_route_name;
+	bool               _voice_guard = false;
+	bool               _voice_ab_active = false;
+	std::string        _voice_ab_route;
+	std::vector<bool>  _voice_ab_states;
+
+	/* FX / ROTEAMENTO */
+	Gtk::ComboBoxText* _fx_route = nullptr;
+	Gtk::Label*        _fx_state = nullptr;
+	FxRack*            _fx_rack = nullptr;
+	ARDOUR::Session*   _fx_last_sess = nullptr;
+	std::string        _fx_route_name;
+	bool               _fx_guard = false;
+
+	/* MASTER / ENTREGA */
+	VuMeter*           _master_meter[2] = { nullptr, nullptr };
+	Gtk::Label*        _master_state = nullptr;
+	Gtk::Label*        _master_peak = nullptr;
+	Gtk::Label*        _master_latency = nullptr;
 
 	/* SESSÃO */
 	Gtk::Entry*    _sess_dir  = nullptr;

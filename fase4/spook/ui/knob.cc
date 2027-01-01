@@ -3,8 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <sstream>
 
 #include <gdk/gdkkeysyms.h>
+#include <gtkmm/dialog.h>
+#include <gtkmm/entry.h>
+#include <gtkmm/label.h>
 
 namespace spook {
 
@@ -21,13 +27,14 @@ double clamp01 (double v)
 } // namespace
 
 Knob::Knob (double lower, double upper, double value, double default_value,
-            bool logarithmic, bool integer)
+            bool logarithmic, bool integer, bool bipolar)
 {
 	_accent.set_rgba (0.2, 0.88, 0.88, 1.0);
 	set_can_focus (true);
 	set_size_request (72, 72);
 	set_tooltip_text ("arrastar na vertical · Shift = ajuste fino · "
-	                  "duplo clique = valor padrão · roda do mouse = ajuste fino");
+	                  "duplo clique = valor padrão · roda do mouse = ajuste fino · "
+	                  "Ctrl+clique ou botão direito = digitar valor");
 	add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK |
 	            Gdk::BUTTON1_MOTION_MASK | Gdk::POINTER_MOTION_MASK |
 	            Gdk::SCROLL_MASK | Gdk::SMOOTH_SCROLL_MASK);
@@ -56,22 +63,30 @@ Knob::Knob (double lower, double upper, double value, double default_value,
 		return false;
 	});
 
-	configure (lower, upper, value, default_value, logarithmic, integer);
+	configure (lower, upper, value, default_value, logarithmic, integer, bipolar);
 }
 
 Knob::~Knob () = default;
 
 void
 Knob::configure (double lower, double upper, double value, double default_value,
-                 bool logarithmic, bool integer)
+                 bool logarithmic, bool integer, bool bipolar)
 {
 	_lower = lower;
 	_upper = upper;
 	if (!(_upper > _lower)) { _upper = _lower + 1.0; }
 	_logarithmic = logarithmic && _lower > 0.0 && _upper > _lower;
 	_integer = integer;
+	_bipolar = bipolar;
 	_default_value = value_from_normalized (normalized_from_value (default_value));
 	_value = value_from_normalized (normalized_from_value (value));
+	queue_draw ();
+}
+
+void
+Knob::set_bipolar (bool bipolar)
+{
+	_bipolar = bipolar;
 	queue_draw ();
 }
 
@@ -133,9 +148,61 @@ Knob::reset_to_default ()
 }
 
 bool
+Knob::edit_value_dialog ()
+{
+	Gtk::Window* top = dynamic_cast<Gtk::Window*> (get_toplevel ());
+	Gtk::Dialog* dptr = top ? new Gtk::Dialog ("Valor exato", *top, true)
+	                        : new Gtk::Dialog ("Valor exato", true);
+	Gtk::Dialog& d = *dptr;
+	if (top) { d.set_transient_for (*top); }
+	d.set_modal (true);
+	d.set_border_width (10);
+
+	Gtk::Label hint ("Digite o valor no intervalo permitido e aperte Enter.");
+	Gtk::Entry entry;
+	{
+		std::ostringstream ss;
+		ss.setf (std::ios::fixed);
+		ss.precision (_integer ? 0 : 3);
+		ss << _value;
+		entry.set_text (ss.str ());
+	}
+	entry.select_region (0, -1);
+	d.get_content_area ()->pack_start (hint, false, false, 4);
+	d.get_content_area ()->pack_start (entry, false, false, 4);
+	d.add_button ("Cancelar", Gtk::RESPONSE_CANCEL);
+	d.add_button ("OK", Gtk::RESPONSE_OK);
+	entry.signal_activate ().connect ([&d] () { d.response (Gtk::RESPONSE_OK); });
+	d.show_all_children ();
+
+	bool ok = false;
+	if (d.run () == Gtk::RESPONSE_OK) {
+		std::string text = entry.get_text ();
+		for (char& c : text) {
+			if (c == ',') { c = '.'; }
+		}
+		char* end = nullptr;
+		const double v = std::strtod (text.c_str (), &end);
+		if (end != text.c_str ()) {
+			set_value (v, true);
+			ok = true;
+		}
+	}
+	delete dptr;
+	return ok;
+}
+
+bool
 Knob::on_button_press (GdkEventButton* event)
 {
-	if (!event || event->button != 1 || !get_sensitive ()) { return false; }
+	if (!event || !get_sensitive ()) { return false; }
+
+	if (event->button == 3 || (event->button == 1 && (event->state & GDK_CONTROL_MASK))) {
+		grab_focus ();
+		edit_value_dialog ();
+		return true;
+	}
+	if (event->button != 1) { return false; }
 
 	grab_focus ();
 	if (event->type == GDK_2BUTTON_PRESS) {
@@ -244,9 +311,18 @@ void
 Knob::draw_arc (Cairo::RefPtr<Cairo::Context> const& cr, double cx, double cy,
                 double radius, double normalized) const
 {
-	if (normalized <= 0.0) { return; }
+	double from = 0.0;
+	double to = normalized;
+	if (_bipolar) {
+		/* Arco parte do padrão/centro para o valor atual (pan, ganho de EQ). */
+		const double center = normalized_from_value (_default_value);
+		from = std::min (center, normalized);
+		to = std::max (center, normalized);
+	}
+	if (to <= from) { return; }
 	cr->set_line_cap (Cairo::LINE_CAP_ROUND);
-	cr->arc (cx, cy, radius, kStartAngle, kStartAngle + kSweepAngle * normalized);
+	cr->arc (cx, cy, radius, kStartAngle + kSweepAngle * from,
+	         kStartAngle + kSweepAngle * to);
 	cr->stroke ();
 }
 

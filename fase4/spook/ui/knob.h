@@ -10,12 +10,13 @@ namespace spook {
 class Knob : public Gtk::DrawingArea {
   public:
 	Knob (double lower, double upper, double value, double default_value,
-	      bool logarithmic = false, bool integer = false);
+	      bool logarithmic = false, bool integer = false, bool bipolar = false);
 	~Knob () override;
 
 	void configure (double lower, double upper, double value, double default_value,
-	                bool logarithmic = false, bool integer = false);
+	                bool logarithmic = false, bool integer = false, bool bipolar = false);
 	void set_accent_color (Gdk::RGBA const& color);
+	void set_bipolar (bool bipolar);
 
 	void set_value (double value, bool emit_changed = false);
 	double get_value () const { return _value; }
@@ -39,6 +40,7 @@ class Knob : public Gtk::DrawingArea {
 	void set_normalized (double normalized);
 	void draw_arc (Cairo::RefPtr<Cairo::Context> const& cr, double cx, double cy,
 	               double radius, double normalized) const;
+	bool edit_value_dialog ();
 
 	double _lower = 0.0;
 	double _upper = 1.0;
@@ -46,6 +48,7 @@ class Knob : public Gtk::DrawingArea {
 	double _default_value = 0.0;
 	bool _logarithmic = false;
 	bool _integer = false;
+	bool _bipolar = false;
 	bool _dragging = false;
 	bool _hover = false;
 	double _last_drag_y = 0.0;

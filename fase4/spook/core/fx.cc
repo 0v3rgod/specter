@@ -145,6 +145,12 @@ list (Session* s, std::string const& route)
 bool
 add (Session* s, std::string const& route, std::string const& uri, std::string& err)
 {
+	return add_at (s, route, uri, false, err);
+}
+
+bool
+add_at (Session* s, std::string const& route, std::string const& uri, bool post_fader, std::string& err)
+{
 	std::shared_ptr<Route> r = find_route (s, route);
 	if (!r) { err = "canal não encontrado"; return false; }
 	if (!is_plugin_allowed (uri)) { err = "plugin fora da sandbox (não permitido): " + uri; return false; }
@@ -163,7 +169,7 @@ add (Session* s, std::string const& route, std::string const& uri, std::string& 
 		::operator delete (mem);
 	});
 	std::shared_ptr<Processor> proc = holder;
-	if (r->add_processor (proc, PreFader) != 0) {
+	if (r->add_processor (proc, post_fader ? PostFader : PreFader) != 0) {
 		err = "o plugin não aceita o número de canais desta trilha";
 		return false;
 	}
@@ -258,6 +264,63 @@ set (Session* s, std::string const& route, unsigned n, unsigned port, float v)
 	ac->set_value (v, PBD::Controllable::NoGroup);
 	s->set_dirty ();
 	return true;
+}
+
+std::vector<std::string>
+presets (Session* s, std::string const& route, unsigned n)
+{
+	std::vector<std::string> out;
+	std::shared_ptr<PluginInsert> pi = insert_at (s, route, n);
+	if (!pi || !pi->plugin ()) { return out; }
+	for (auto const& rec : pi->plugin ()->get_presets ()) {
+		if (!rec.label.empty ()) { out.push_back (rec.label); }
+	}
+	return out;
+}
+
+bool
+load_preset (Session* s, std::string const& route, unsigned n,
+             std::string const& label, std::string& err)
+{
+	std::shared_ptr<PluginInsert> pi = insert_at (s, route, n);
+	if (!pi || !pi->plugin ()) { err = "efeito não encontrado"; return false; }
+	for (auto const& rec : pi->plugin ()->get_presets ()) {
+		if (rec.label == label) {
+			if (!pi->load_preset (rec)) { err = "o plugin recusou o preset"; return false; }
+			s->set_dirty ();
+			return true;
+		}
+	}
+	err = "preset não encontrado: " + label;
+	return false;
+}
+
+bool
+set_by_label (Session* s, std::string const& route, unsigned n,
+              std::string const& needle, float v)
+{
+	if (needle.empty ()) { return false; }
+	const std::string want = lower_label (needle);
+	for (Param const& p : params (s, route, n)) {
+		if (lower_label (p.label).find (want) != std::string::npos) {
+			return set (s, route, n, p.port, clamp_value (v, p.lower, p.upper));
+		}
+	}
+	return false;
+}
+
+bool
+adjust_by_label (Session* s, std::string const& route, unsigned n,
+                 std::string const& needle, float delta)
+{
+	if (needle.empty ()) { return false; }
+	const std::string want = lower_label (needle);
+	for (Param const& p : params (s, route, n)) {
+		if (lower_label (p.label).find (want) != std::string::npos) {
+			return set (s, route, n, p.port, clamp_value (p.value + delta, p.lower, p.upper));
+		}
+	}
+	return false;
 }
 
 std::vector<EqBand>

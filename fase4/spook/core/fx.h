@@ -27,11 +27,22 @@ struct Param {
 
 std::vector<Slot>  list (ARDOUR::Session*, std::string const& route);
 bool add     (ARDOUR::Session*, std::string const& route, std::string const& uri, std::string& err);
+bool add_at  (ARDOUR::Session*, std::string const& route, std::string const& uri,
+              bool post_fader, std::string& err);
 bool remove  (ARDOUR::Session*, std::string const& route, unsigned n, std::string& err);
 bool bypass  (ARDOUR::Session*, std::string const& route, unsigned n, bool enabled);
 bool move    (ARDOUR::Session*, std::string const& route, unsigned n, int delta, std::string& err);
 std::vector<Param> params (ARDOUR::Session*, std::string const& route, unsigned n);
 bool set     (ARDOUR::Session*, std::string const& route, unsigned n, unsigned port, float v);
+/* Presets do próprio plugin (PluginInsert::load_preset) e busca prática de
+ * parâmetros por trecho do nome — base dos presets/macros de voz na UI. */
+std::vector<std::string> presets (ARDOUR::Session*, std::string const& route, unsigned n);
+bool load_preset (ARDOUR::Session*, std::string const& route, unsigned n,
+                  std::string const& label, std::string& err);
+bool set_by_label (ARDOUR::Session*, std::string const& route, unsigned n,
+                   std::string const& needle, float v);
+bool adjust_by_label (ARDOUR::Session*, std::string const& route, unsigned n,
+                      std::string const& needle, float delta);
 
 /* Banda de EQ montada a partir dos parâmetros reais do plugin. Os campos
  * has_* dizem quais controles existem: nem todo EQ tem Q ou enable por banda.

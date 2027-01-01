@@ -1,4 +1,5 @@
 #include "core/daw.h"
+#include "core/fx.h"
 #include "core/log.h"
 
 #include "ardour/plugin_insert.h"
@@ -1014,6 +1015,13 @@ Daw::strips () const
 				s.plugins.push_back (label);
 			}
 		}
+		for (auto const& send : fx::sends (_session, s.name)) {
+			char buf[160];
+			std::snprintf (buf, sizeof (buf), "%s %s %+.1f dB%s",
+			               send.target.c_str (), send.pre_fader ? "pré" : "pós",
+			               send.gain_db, send.enabled ? "" : " (off)");
+			s.sends.push_back (buf);
+		}
 		out.push_back (s);
 	}
 	return out;
@@ -1114,21 +1122,8 @@ Daw::add_plugin (int idx, std::string const& uid, std::string& err)
 {
 	Route* r = route_at (idx);
 	if (!r) { err = "rota inexistente"; return false; }
-
-	for (auto const& info : PluginManager::instance ().lv2_plugin_info ()) {
-		if (info->unique_id != uid) { continue; }
-		PluginPtr p = info->load (*_session);
-		if (!p) { err = "plugin não carregou"; return false; }
-		std::shared_ptr<Processor> proc (new PluginInsert (*_session, *r, p));
-		if (r->add_processor (proc, PreFader) != 0) {
-			err = "a trilha recusou o plugin (canais incompatíveis?)";
-			return false;
-		}
-		proc->enable (true);
-		return true;
-	}
-	err = "plugin não encontrado";
-	return false;
+	/* Um só caminho de inserção: sandbox + alocação segura de PluginInsert. */
+	return fx::add_at (_session, r->name (), uid, false, err);
 }
 
 std::vector<std::string>
@@ -1288,6 +1283,21 @@ Daw::new_audio_track (std::string const& name, unsigned int chans)
 	                                               std::shared_ptr<RouteGroup> (), 1, name,
 	                                               PresentationInfo::max_order);
 	for (AudioTrackList::iterator i = tl.begin (); i != tl.end (); ++i) {
+		out.push_back ((*i)->name ());
+	}
+	return out;
+}
+
+std::vector<std::string>
+Daw::new_audio_bus (std::string const& name, unsigned int chans)
+{
+	std::vector<std::string> out;
+	if (!_session) { return out; }
+	RouteList rl = _session->new_audio_route ((int) chans, (int) chans,
+	                                          std::shared_ptr<RouteGroup> (), 1, name,
+	                                          PresentationInfo::AudioBus,
+	                                          PresentationInfo::max_order);
+	for (RouteList::iterator i = rl.begin (); i != rl.end (); ++i) {
 		out.push_back ((*i)->name ());
 	}
 	return out;
