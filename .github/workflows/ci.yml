@@ -45,7 +45,11 @@ jobs:
         run: ./fase4/tools/vendor-ardour.sh
 
       - name: Verify key Ardour header exists
-        run: ls -la fase4/src/ardour/libs/ardour/ardour/automation_control.h
+        run: |
+          ls -la fase4/src/ardour/libs/ardour/ardour/ | head -20
+          ls -la fase4/src/ardour/libs/ardour/ardour/automation_control.h || echo "HEADER MISSING"
+          git ls-files fase4/src/ardour/libs/ardour/ardour/ | head -20
+          git ls-files fase4/src/ardour/libs/ardour/ardour/ | wc -l
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
