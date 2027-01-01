@@ -48,8 +48,11 @@ jobs:
         run: |
           ls -la fase4/src/ardour/libs/ardour/ardour/ | head -20
           ls -la fase4/src/ardour/libs/ardour/ardour/automation_control.h || echo "HEADER MISSING"
-          git ls-files fase4/src/ardour/libs/ardour/ardour/ | head -20
-          git ls-files fase4/src/ardour/libs/ardour/ardour/ | wc -l
+          echo "--- Include paths that build-app.sh will generate ---"
+          SRC="fase4/src/ardour"
+          for d in "$SRC"/libs/*/; do echo "-I$d"; done
+          echo "--- Check if libs/ardour exists ---"
+          ls -d fase4/src/ardour/libs/ardour/ || echo "DIR MISSING"
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
