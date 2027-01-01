@@ -43,7 +43,15 @@ INC=(-I"$BUILD")
 for d in "$SRC"/libs/*/; do
   INC+=(-I"$d")
 done
+# Garante que libs/ardour esteja no caminho (headers como ardour/automation_control.h
+# ficam em libs/ardour/ardour/, entao -I libs/ardour resolve o include).
+INC+=(-I"$SRC/libs/ardour")
 INC+=(-I"$SRC/libs/ctrl-interface/control_protocol")
+
+echo "=== Include paths ==="
+for p in "${INC[@]}"; do echo "  $p"; done
+echo "=== Checking ardour/automation_control.h ==="
+ls -la "$SRC/libs/ardour/ardour/automation_control.h" || echo "MISSING"
 
 DEFS=(
   -DPROGRAM_NAME='"SPECTER"'
