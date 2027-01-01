@@ -63,6 +63,6 @@ jobs:
 
       - name: Self-test
         run: |
-          mkdir -p /tmp
+          mkdir -p /tmp/opencode
           export TMPDIR=/tmp
           xvfb-run -a env SPOOK_NON_UNIQUE=1 TMPDIR=/tmp timeout 120 ./fase4/app.sh --self-test

@@ -138,6 +138,9 @@ cmd_self_test ()
 
 	/* Diretorio tem de NAO existir para o Ardour criar a sessao. */
 	char tmpl[] = "/tmp/opencode/spook-app-selftest-XXXXXX";
+	/* Garante que o diretório pai exista (mkdtemp requer isso). */
+	char parent[] = "/tmp/opencode";
+	::mkdir (parent, 0755);
 	char* dir = ::mkdtemp (tmpl);
 	if (!dir) { std::cerr << "  [FALHA] mkdtemp\n"; return 4; }
 	::rmdir (dir); /* o motor exige que o diretório da sessão ainda não exista */
