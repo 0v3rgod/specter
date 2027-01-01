@@ -23,7 +23,8 @@ jobs:
             libxml2-dev \
             g++ \
             xvfb \
-            ardour
+            ardour \
+            libboost-dev
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
