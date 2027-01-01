@@ -16,6 +16,7 @@
 #include "core/plugins.h"
 #include "core/gain_stage.h"
 #include "ui/fx_rack.h"
+#include "ui/knob.h"
 #include "ui/spectrum.h"
 #include "ui/meter.h"
 #include "ui/file_selector.h"
@@ -1485,12 +1486,14 @@ MainWindow::refresh_mixer ()
 				strip->pack_start (*mon, false, false, 0);
 			}
 
-			/* pan */
-			Gtk::Scale* pan = Gtk::manage (new Gtk::Scale (
-			    Gtk::Adjustment::create (m.pan, m.pan_min, m.pan_max, 0.05, 0.25, 0.0), Gtk::ORIENTATION_HORIZONTAL));
-			cls (*pan, "mixer-pan");
-			pan->set_draw_value (false);
-			pan->set_size_request (78, -1);
+			/* pan: knob (arrastar na vertical; duplo clique volta ao centro) */
+			Gtk::Label* pan_title = label ("PAN", "mixer-pan");
+			pan_title->set_xalign (0.5f);
+			strip->pack_start (*pan_title, false, false, 0);
+			Knob* pan = Gtk::manage (new Knob (m.pan_min, m.pan_max, m.pan, 0.0));
+			pan->set_size_request (64, 64);
+			pan->set_halign (Gtk::ALIGN_CENTER);
+			pan->set_tooltip_text ("pan — arrastar na vertical · Shift = ajuste fino · duplo clique = centro (C)");
 			Gtk::Label* panv = label (pan_txt (m.pan, m.pan_min, m.pan_max), "mixer-pan");
 			panv->set_xalign (0.5f);
 			strip->pack_start (*pan, false, false, 0);
@@ -1580,7 +1583,7 @@ MainWindow::refresh_mixer ()
 				});
 			}
 
-			pan->signal_value_changed ().connect ([this, k] () {
+			pan->signal_value_changed ().connect ([this, k] (double) {
 				if (_mixer_updating) { return; }
 				StripUI& s = _strip_ui[k];
 				s.touched = (double) g_get_monotonic_time ();
@@ -2558,6 +2561,7 @@ MainWindow::on_key_press (GdkEventKey* event)
 	Gtk::Widget* f = get_focus ();
 	if (dynamic_cast<Gtk::Entry*> (f) || dynamic_cast<Gtk::SpinButton*> (f) ||
 	    dynamic_cast<Gtk::TextView*> (f) || dynamic_cast<Gtk::Scale*> (f) ||
+	    dynamic_cast<Knob*> (f) ||
 	    dynamic_cast<Gtk::TreeView*> (f)) {
 		return false;
 	}

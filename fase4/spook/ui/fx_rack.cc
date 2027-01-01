@@ -1,11 +1,12 @@
 #include "ui/fx_rack.h"
 
 #include <cmath>
+#include <cstdio>
 #include <iomanip>
 
 #include "core/fx.h"
 #include "core/plugins.h"
-#include "ui/eq_view.h"
+#include "ui/knob.h"
 
 namespace spook {
 namespace {
@@ -165,20 +166,52 @@ class FxRack : public Gtk::Dialog {
 		later (sigc::mem_fun (*this, &FxRack::fill_chain));
 	}
 
+	static std::string format_param_value (fx::Param const& p, double v)
+	{
+		char buf[64];
+		const double range = std::abs ((double) p.upper - (double) p.lower);
+		if (p.integer || range >= 1000.0) {
+			std::snprintf (buf, sizeof (buf), "%.0f", v);
+		} else if (range >= 10.0) {
+			std::snprintf (buf, sizeof (buf), "%.1f", v);
+		} else {
+			std::snprintf (buf, sizeof (buf), "%.2f", v);
+		}
+		std::string text (buf);
+		if (!p.unit.empty ()) { text += " " + p.unit; }
+		return text;
+	}
+
 	void fill_controls ()
 	{
 		clear (_controls);
 		if (_selected < 0) { return; }
 		const unsigned n = _selected;
+
+		Gtk::Grid* grid = Gtk::manage (new Gtk::Grid ());
+		grid->set_row_spacing (8);
+		grid->set_column_spacing (6);
+		grid->set_column_homogeneous (true);
+		grid->set_hexpand (true);
+
+		int col = 0;
+		int row = 0;
 		for (fx::Param const& p : fx::params (_s, _route, n)) {
 			const unsigned port = p.port;
-			Gtk::Label* l = Gtk::manage (new Gtk::Label (p.label + (p.unit.empty () ? "" : " [" + p.unit + "]"), Gtk::ALIGN_START));
-			_controls.pack_start (*l, false, false, 0);
+			Gtk::Box* panel = Gtk::manage (new Gtk::Box (Gtk::ORIENTATION_VERTICAL, 4));
+			panel->set_size_request (80, -1);
+
+			Gtk::Label* title = Gtk::manage (new Gtk::Label (p.label, Gtk::ALIGN_CENTER));
+			title->set_ellipsize (Pango::ELLIPSIZE_END);
+			title->set_tooltip_text (p.label + (p.unit.empty () ? "" : " [" + p.unit + "]"));
+			panel->pack_start (*title, false, false, 0);
+
 			if (p.toggled) {
 				Gtk::CheckButton* c = Gtk::manage (new Gtk::CheckButton ("ativo"));
+				c->set_halign (Gtk::ALIGN_CENTER);
 				c->set_active (p.value > 0.5f);
 				c->signal_toggled ().connect ([this, c, n, port] () { fx::set (_s, _route, n, port, c->get_active () ? 1 : 0); });
-				_controls.pack_start (*c, false, false, 0);
+				panel->pack_start (*c, false, false, 0);
 			} else if (!p.points.empty () && p.integer) {
 				Gtk::ComboBoxText* c = Gtk::manage (new Gtk::ComboBoxText ());
 				std::vector<float> values;
@@ -191,91 +224,53 @@ class FxRack : public Gtk::Dialog {
 					const int i = c->get_active_row_number ();
 					if (i >= 0) { fx::set (_s, _route, n, port, values[i]); }
 				});
-				_controls.pack_start (*c, false, false, 0);
+				panel->pack_start (*c, false, false, 0);
 			} else {
-				add_slider (p, n);
+				Gtk::Label* val = Gtk::manage (new Gtk::Label (format_param_value (p, p.value), Gtk::ALIGN_CENTER));
+				Knob* knob = Gtk::manage (new Knob ((double) p.lower, (double) p.upper,
+				                                     (double) p.value, (double) p.normal,
+				                                     p.logarithmic, p.integer));
+				knob->set_size_request (64, 64);
+				knob->set_halign (Gtk::ALIGN_CENTER);
+				knob->set_tooltip_text (
+					p.label + " · arrastar na vertical · Shift = ajuste fino · "
+					"duplo clique = padrão (" + format_param_value (p, p.normal) + ")");
+				std::string lbl = p.label;
+				std::transform (lbl.begin (), lbl.end (), lbl.begin (), ::tolower);
+				if (lbl.find ("threshold") != std::string::npos ||
+				    lbl.find ("ratio") != std::string::npos) {
+					Gdk::RGBA pink;
+					pink.set_rgba (1.0, 0.24, 0.55, 1.0);
+					knob->set_accent_color (pink);
+				}
+				const std::string unit = p.unit;
+				const bool integer = p.integer;
+				const double range = std::abs ((double) p.upper - (double) p.lower);
+				knob->signal_value_changed ().connect ([this, val, n, port, unit, integer, range] (double v) {
+					fx::set (_s, _route, n, port, (float) v);
+					char buf[64];
+					if (integer || range >= 1000.0) {
+						std::snprintf (buf, sizeof (buf), "%.0f", v);
+					} else if (range >= 10.0) {
+						std::snprintf (buf, sizeof (buf), "%.1f", v);
+					} else {
+						std::snprintf (buf, sizeof (buf), "%.2f", v);
+					}
+					val->set_text (std::string (buf) + (unit.empty () ? "" : " " + unit));
+				});
+				panel->pack_start (*knob, false, false, 0);
+				panel->pack_start (*val, false, false, 0);
 			}
+
+			grid->attach (*panel, col, row, 1, 1);
+			if (++col == 3) { col = 0; ++row; }
 		}
-  /* Item 4: equalizador grafico Cairo - mostrar se plugin parecer EQ */
-  spook::EqView* eq_view = nullptr;
-  std::vector<spook::EqBand> eq_bands;
-  bool is_eq = false;
-  for (fx::Param const& p : fx::params (_s, _route, n)) {
-    std::string lbl = p.label;
-    std::transform(lbl.begin(), lbl.end(), lbl.begin(), ::tolower);
-    if (lbl.find ("eq") != std::string::npos || lbl.find ("frequency") != std::string::npos ||
-        lbl.find ("gain") != std::string::npos || lbl.find ("q") != std::string::npos) {
-      is_eq = true;
-      break;
-    }
-  }
-  if (is_eq) {
-    int band_idx = 0;
-    for (fx::Param const& p : fx::params (_s, _route, n)) {
-      if (band_idx >= 3) break;
-      std::string lbl = p.label;
-      std::transform(lbl.begin(), lbl.end(), lbl.begin(), ::tolower);
-      spook::EqBand b;
-      b.label = p.label;
-      b.enabled = true;
-      if (lbl.find ("frequency") != std::string::npos || lbl.find ("freq") != std::string::npos) {
-        b.frequency = std::max (20.0f, std::min (20000.0f, p.value));
-        b.gain = 0.0f;
-      } else if (lbl.find ("gain") != std::string::npos) {
-        b.gain = p.value;
-        b.frequency = 1000.0f;
-      } else if (lbl.find ("q") != std::string::npos || lbl.find ("bandwidth") != std::string::npos) {
-        b.q = p.value;
-        b.frequency = 1000.0f;
-      } else {
-        b.frequency = 1000.0f;
-        b.gain = p.value;
-      }
-      b.q = 1.0f;
-      eq_bands.push_back (b);
-      band_idx++;
-    }
-    if (!eq_bands.empty ()) {
-      eq_view = new spook::EqView ();
-      eq_view->set_bands (eq_bands);
-      _controls.pack_start (*eq_view, false, false, 6);
-    }
-  }
+
+		/* A curva de EQ editável fica para depois: aqui cada parâmetro aparece
+		 * uma única vez, como knob, sem uma visão duplicada que não acompanha
+		 * os ajustes. */
+		_controls.pack_start (*grid, false, false, 0);
 		_controls.show_all ();
-	}
-
-	/* Frequências usam escala logarítmica: o slider vai de 0 a 1. */
-	void add_slider (fx::Param const& p, unsigned n)
-	{
-		const bool log = p.logarithmic && p.lower > 0 && p.upper > p.lower;
-		const float lo = p.lower, hi = p.upper;
-		auto to_pos = [=] (double v) { return log ? std::log (v / lo) / std::log (hi / lo) : v; };
-		auto to_val = [=] (double x) { return log ? lo * std::pow (hi / lo, x) : x; };
-
-		Gtk::Box* row = Gtk::manage (new Gtk::Box (Gtk::ORIENTATION_HORIZONTAL, 4));
-		Gtk::Scale* sc = Gtk::manage (new Gtk::Scale (Gtk::ORIENTATION_HORIZONTAL));
-		Gtk::Label* val = Gtk::manage (new Gtk::Label (Glib::ustring::format (std::fixed, std::setprecision (2), p.value)));
-		val->set_width_chars (9);
-		sc->set_draw_value (false);
-		sc->set_digits (-1);
-		sc->set_range (log ? 0 : lo, log ? 1 : hi);
-		sc->set_increments (log ? 0.005 : (hi - lo) / 200, log ? 0.05 : (hi - lo) / 20);
-		sc->set_value (to_pos (p.value));
-		const unsigned port = p.port;
-		const bool integer = p.integer;
-		sc->signal_value_changed ().connect ([=] () {
-			double v = to_val (sc->get_value ());
-			if (integer) { v = std::round (v); }
-			fx::set (_s, _route, n, port, v);
-			val->set_text (Glib::ustring::format (std::fixed, std::setprecision (2), v));
-		});
-		Gtk::Button* reset = button ("⟲", "voltar ao padrão");
-		const float normal = p.normal;
-		reset->signal_clicked ().connect ([=] () { sc->set_value (to_pos (normal)); });
-		row->pack_start (*sc, true, true, 0);
-		row->pack_start (*val, false, false, 0);
-		row->pack_start (*reset, false, false, 0);
-		_controls.pack_start (*row, false, false, 0);
 	}
 
 	ARDOUR::Session* _s;

@@ -51,6 +51,7 @@ namespace spook {
  * fim de ui/main_window.cc — fica fora do header para não arrastar cairo para
  * quem só quer a janela. */
 class VuMeter;
+class Knob;
 
 class MainWindow : public Gtk::Window {
   public:
@@ -228,7 +229,7 @@ void on_lyric ();
 		std::string name;
 		Gtk::Box*   strip = nullptr;
 		Gtk::Scale* fader = nullptr;
-		Gtk::Scale* pan   = nullptr;
+		Knob* pan   = nullptr;
 		Gtk::Label* db    = nullptr;
 		Gtk::Label* panv  = nullptr;
 		Gtk::Entry* name_entry = nullptr; /* Track Header: Enter renomeia */
