@@ -41,23 +41,19 @@ mkdir -p "$OBJ"
 INC=(-I"$BUILD")
 # Cada lib do Ardour publica o proprio dir como export_includes (waf `use=`).
 for d in "$SRC"/libs/*/; do
-  INC+=(-I"$d")
+  [ -d "$d" ] && INC+=(-I"$d")
 done
-# Garante que libs/ardour esteja no caminho (headers como ardour/automation_control.h
-# ficam em libs/ardour/ardour/, entao -I libs/ardour resolve o include).
-INC+=(-I"$SRC/libs/ardour")
+# Fallback: se src/ardour/libs/ nao estiver no checkout (ex.: CI com checkout
+# parcial), usa os headers do sistema instalados pelo pacote ardour.
+if [ ! -d "$SRC/libs/ardour" ]; then
+  for sysinc in /usr/include/ardour /usr/include/ardour9 /usr/include; do
+    if [ -d "$sysinc" ]; then
+      INC+=(-I"$sysinc")
+      break
+    fi
+  done
+fi
 INC+=(-I"$SRC/libs/ctrl-interface/control_protocol")
-
-echo "=== Include paths ==="
-echo "PWD: $(pwd)"
-echo "SRC: $SRC"
-echo "--- Contents of $SRC/libs/ ---"
-ls -la "$SRC/libs/" 2>&1 || echo "LIBS DIR MISSING"
-echo "--- Contents of $SRC/libs/ardour/ ---"
-ls -la "$SRC/libs/ardour/" 2>&1 || echo "ARDOUR DIR MISSING"
-for p in "${INC[@]}"; do echo "  $p"; done
-echo "=== Checking ardour/automation_control.h ==="
-ls -la "$SRC/libs/ardour/ardour/automation_control.h" 2>&1 || echo "MISSING"
 
 DEFS=(
   -DPROGRAM_NAME='"SPECTER"'
