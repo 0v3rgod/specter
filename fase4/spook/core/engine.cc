@@ -606,12 +606,25 @@ Engine::load_chain (std::string const& chain_name, std::string& err)
 	}
 	fclose (in);
 
-	/* TODO: implementar remoção e inserção real dos plugins da cadeia */
-	for (auto const& p : plugins) {
-		log_line ("[CHAIN] plugin da cadeia: " + p);
+	/* Carregar a cadeia na rota Master */
+	if (plugins.empty ()) {
+		log_line ("[CHAIN] cadeia vazia: " + std::string (path));
+		log_line ("[CHAIN] cadeia carregada: " + std::string (path));
+		return true;
+	}
+
+	std::shared_ptr<Route> master = _session->master_out ();
+	if (!master) { err = "nenhum bus master disponível"; return false; }
+
+	for (auto const& uri : plugins) {
+		std::string chain_err;
+		if (!Engine::add_send ("Master", uri, chain_err)) {
+			log_line ("[CHAIN] aviso: não foi possível adicionar plugin da cadeia: " + chain_err);
+		}
 	}
 
 	log_line ("[CHAIN] cadeia carregada: " + std::string (path));
+	_session->set_dirty ();
 	return true;
 }
 
