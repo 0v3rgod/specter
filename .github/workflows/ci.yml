@@ -8,22 +8,22 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    container:
-      image: archlinux:latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install build and runtime dependencies
+      - name: Install build dependencies
         run: |
-          pacman -Syu --noconfirm --needed \
-            base-devel \
-            git \
-            pkgconf \
-            gtkmm3 \
-            libxml2 \
-            alsa-lib \
-            ardour \
-            xorg-server-xvfb
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libgtkmm-3.0-dev \
+            libglibmm-2.4-dev \
+            libcairo2-dev \
+            libasound2-dev \
+            libxml2-dev \
+            g++ \
+            xvfb \
+            ardour
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
