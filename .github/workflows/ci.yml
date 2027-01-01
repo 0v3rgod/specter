@@ -43,8 +43,12 @@ jobs:
             libwebsockets \
             curl
 
-      - name: Vendor Ardour runtime
-        run: ./fase4/tools/vendor-ardour.sh
+      - name: Symlink vendor/ardour/lib to system Ardour libs
+        run: |
+          mkdir -p fase4/vendor/ardour
+          ln -sfn /usr/lib/ardour9 lib fase4/vendor/ardour/lib
+          ln -sfn /usr/share/ardour9 share fase4/vendor/ardour/share
+          ln -sfn /etc/ardour9 etc fase4/vendor/ardour/etc
 
       - name: Build SPECTER
         run: ./fase4/build-app.sh
@@ -52,4 +56,4 @@ jobs:
       - name: Self-test
         run: |
           mkdir -p /tmp/opencode
-          xvfb-run -a env SPOOK_NON_UNIQUE=1 TMPDIR=/tmp MALLOC_CHECK_=0 MALLOC_PERTURB_=0 timeout 120 ./fase4/app.sh --self-test
+          xvfb-run -a env SPOOK_NON_UNIQUE=1 TMPDIR=/tmp timeout 120 ./fase4/app.sh --self-test
