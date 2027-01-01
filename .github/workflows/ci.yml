@@ -41,6 +41,12 @@ jobs:
             libwebsockets \
             curl
 
+      - name: Vendor Ardour runtime
+        run: ./fase4/tools/vendor-ardour.sh
+
+      - name: Verify key Ardour header exists
+        run: ls -la fase4/src/ardour/libs/ardour/ardour/automation_control.h
+
       - name: Build SPECTER
         run: ./fase4/build-app.sh
 
